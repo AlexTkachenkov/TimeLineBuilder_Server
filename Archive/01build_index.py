@@ -139,7 +139,7 @@ def generate_index():
     # Store the bottom half of your HTML, including the back button and Dark Mode JS
     html_bottom = """
     <div class="card" style="margin-top: 40px; text-align: center;">
-      <a href="/">🏠 Back to Main Server Index</a>
+      <a href="../">🏠 Back to Main Server Index</a>
     </div>
 
     <script>

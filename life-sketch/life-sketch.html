@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Life Sketch — Game of Life you can draw on</title>
+<style>
+  :root{
+    --bg:#0d1015; --panel:rgba(20,24,31,.93); --line:rgba(255,255,255,.09);
+    --fg:#d8dee7; --muted:#8892a1; --accent:#5fd3a8; --danger:#ff8080;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;color:var(--fg);
+    font:13px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+  canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+  canvas#c.panning{cursor:grabbing}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.45);
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+  .hidden{display:none !important}
+
+  /* toolbar */
+  .bar{position:fixed;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:3px;
+    align-items:center;padding:6px;flex-wrap:wrap;justify-content:center;width:max-content;max-width:calc(100vw - 16px)}
+  .group{display:flex;gap:3px;align-items:center}
+  .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+  button{appearance:none;border:0;background:transparent;color:var(--fg);font:inherit;padding:7px 10px;border-radius:8px;
+    cursor:pointer;white-space:nowrap;touch-action:manipulation}
+  button:hover{background:rgba(255,255,255,.07)}
+  button.on{background:rgba(95,211,168,.16);color:var(--accent)}
+  button.primary{background:var(--accent);color:#08130e;font-weight:600;min-width:80px}
+  button.primary:hover{filter:brightness(1.08)}
+  .speed{display:flex;align-items:center;gap:6px;padding:0 6px;color:var(--muted)}
+  .speed input{width:110px;accent-color:var(--accent)}
+  .speed output{min-width:46px;color:var(--fg);font-variant-numeric:tabular-nums}
+
+  /* top */
+  .stats{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;padding:8px 12px;font-variant-numeric:tabular-nums;color:var(--muted);pointer-events:none}
+  .stats b{color:var(--fg);font-weight:600}
+  .topright{position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;display:flex;gap:6px}
+  .topright button{background:var(--panel);border:1px solid var(--line)}
+  .topright button.on{background:rgba(95,211,168,.18)}
+
+  /* help */
+  .help{position:fixed;top:calc(56px + env(safe-area-inset-top));right:12px;width:320px;max-width:calc(100vw - 24px);
+    max-height:calc(100% - 200px);overflow:auto;padding:14px 16px;color:var(--muted)}
+  .help h3{margin:0 0 8px;font-size:13px;color:var(--fg)}
+  .help h3:not(:first-child){margin-top:12px}
+  .help table{border-collapse:collapse;width:100%}
+  .help td{padding:3px 0;vertical-align:top}
+  .help td:first-child{color:var(--fg);padding-right:10px;white-space:nowrap;width:1%}
+  kbd{font:11px ui-monospace,monospace;background:rgba(255,255,255,.08);border-radius:4px;padding:1px 5px}
+
+  /* patterns */
+  .patterns{position:fixed;top:calc(56px + env(safe-area-inset-top));left:12px;width:252px;max-height:calc(100% - 200px);
+    display:flex;flex-direction:column}
+  .patterns header{display:flex;align-items:center;gap:2px;padding:8px 8px 6px 12px;border-bottom:1px solid var(--line)}
+  .patterns header span{flex:1;font-weight:600}
+  .patterns header button{padding:5px 8px}
+  .plist{overflow:auto;padding:4px 8px 10px;-webkit-overflow-scrolling:touch}
+  .plist h4{margin:10px 4px 6px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .tile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 4px 6px;border-radius:9px;
+    background:rgba(255,255,255,.035);border:1px solid transparent;cursor:grab;touch-action:pan-y}
+  .tile:hover{background:rgba(255,255,255,.07)}
+  .tile.armed{border-color:var(--accent);background:rgba(95,211,168,.12)}
+  .tile canvas{width:100px;height:56px;display:block;pointer-events:none}
+  .tile .name{font-size:12px;text-align:center;line-height:1.2}
+  .tile .meta{font-size:10.5px;color:var(--muted);text-align:center}
+  .phint{padding:6px 12px 10px;color:var(--muted);font-size:11.5px;border-top:1px solid var(--line)}
+
+  .toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);padding:8px 14px;
+    color:var(--fg);pointer-events:none;white-space:nowrap}
+  .toast b{color:var(--accent)}
+
+  @media (max-width: 760px){
+    button{padding:7px 8px;font-size:12.5px}
+    button.primary{min-width:70px}
+    .sep{display:none}
+    .bar{gap:2px}
+    .speed input{width:80px}
+    .stats{font-size:12px;padding:6px 10px}
+    .patterns{width:220px}
+    .tile canvas{width:86px;height:50px}
+    .toast{top:auto;bottom:calc(120px + env(safe-area-inset-bottom));white-space:normal;max-width:90vw;text-align:center}
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="stats panel">Gen <b id="gen">0</b> &nbsp;·&nbsp; Pop <b id="pop">0</b> &nbsp;·&nbsp; Zoom <b id="zoom">16</b>px</div>
+
+<div class="topright">
+  <button id="patBtn" title="Patterns (P)">◫ Patterns</button>
+  <button id="helpBtn" title="Controls (H)">? Controls</button>
+</div>
+
+<div class="toast panel hidden" id="toast"></div>
+
+<div class="patterns panel" id="patterns">
+  <header>
+    <span>Patterns</span>
+    <button id="rotBtn" title="Rotate patterns (T)">↻</button>
+    <button id="flipBtn" title="Mirror patterns (M)">⇋</button>
+    <button id="patClose" title="Close">✕</button>
+  </header>
+  <div class="plist" id="plist"></div>
+  <div class="phint">Drag onto the grid, or tap one and then tap the grid.</div>
+</div>
+
+<div class="help panel" id="help">
+  <h3>Drawing</h3>
+  <table>
+    <tr><td>Pen / left mouse</td><td>Draw cells</td></tr>
+    <tr><td>Pen eraser or barrel button</td><td>Erase</td></tr>
+    <tr><td>Right mouse</td><td>Erase</td></tr>
+    <tr><td>Finger (if “Finger: draw”)</td><td>Draw; add a 2nd finger to pan/zoom</td></tr>
+    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Brush size</td></tr>
+    <tr><td>Line tool or <kbd>Shift</kbd>+drag</td><td>Straight line (snaps to 0°/45°/90°)</td></tr>
+    <tr><td><kbd>B</kbd> · <kbd>L</kbd> · <kbd>E</kbd></td><td>Draw · line · erase tool</td></tr>
+  </table>
+  <h3>Patterns</h3>
+  <table>
+    <tr><td>Drag a tile</td><td>Drop it on the grid</td></tr>
+    <tr><td>Tap a tile</td><td>Then tap the grid to place</td></tr>
+    <tr><td><kbd>T</kbd> · <kbd>M</kbd></td><td>Rotate · mirror</td></tr>
+    <tr><td><kbd>P</kbd> · <kbd>Esc</kbd></td><td>Show panel · cancel placing</td></tr>
+  </table>
+  <h3>View</h3>
+  <table>
+    <tr><td>Touch: 1 finger</td><td>Pan (if “Finger: pan”)</td></tr>
+    <tr><td>Touch: 2 fingers</td><td>Pinch zoom + pan</td></tr>
+    <tr><td>Middle mouse drag</td><td>Pan</td></tr>
+    <tr><td>Wheel / trackpad pinch</td><td>Zoom</td></tr>
+    <tr><td><kbd>F</kbd> · <kbd>G</kbd></td><td>Fit to pattern · grid</td></tr>
+  </table>
+  <h3>Simulation</h3>
+  <table>
+    <tr><td><kbd>Space</kbd></td><td>Play / pause</td></tr>
+    <tr><td><kbd>N</kbd> or <kbd>→</kbd></td><td>Step one generation</td></tr>
+    <tr><td><kbd>R</kbd></td><td>Rewind to your drawing</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></td><td>Undo / redo</td></tr>
+    <tr><td><kbd>C</kbd></td><td>Clear</td></tr>
+  </table>
+</div>
+
+<div class="bar panel">
+  <div class="group">
+    <button class="primary" id="play" title="Play / pause (Space)">▶ Play</button>
+    <button id="step" title="Step (N)">Step</button>
+    <button id="rewind" title="Rewind to drawing (R)">⟲ Rewind</button>
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <button id="toolDraw" class="on" title="Draw (B)">✎ Draw</button>
+    <button id="toolLine" title="Straight line (L) — or hold Shift while drawing">╱ Line</button>
+    <button id="toolErase" title="Erase (E)">⌫ Erase</button>
+    <button id="brush" title="Brush size ([ / ])">Brush 1</button>
+    <button id="finger" title="What one finger does on a touchscreen">☝ Finger: pan</button>
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+    <button id="random" title="Fill the view randomly">Random</button>
+    <button id="clear" title="Clear (C)">Clear</button>
+  </div>
+  <div class="sep"></div>
+  <div class="group">
+    <label class="speed" title="Generations per second (+ / -)">Speed
+      <input id="speed" type="range" min="0" max="14" step="1" value="8"><output id="speedOut"></output></label>
+    <button id="grid" class="on" title="Grid (G)">Grid</button>
+    <button id="fit" title="Fit to pattern (F)">⤢ Fit</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ================= Patterns (RLE, all verified by simulation) =================
+  const PATTERNS = [
+    { cat: 'Guns', name: 'Gosper glider gun', meta: 'glider every 30 gens',
+      rle: '24bo$22bobo$12b2o6b2o12b2o$11bo3bo4b2o12b2o$2o8bo5bo3b2o$2o8bo3bob2o4bobo$10bo5bo7bo$11bo3bo$12b2o!' },
+    { cat: 'Guns', name: 'Simkin glider gun', meta: 'glider every 120 gens',
+      rle: '2o5b2o$2o5b2o2$4b2o$4b2o5$22b2ob2o$21bo5bo$21bo6bo2b2o$21b3o3bo3b2o$26bo4$20b2o$20bo$21b3o$23bo!' },
+    { cat: 'Spaceships', name: 'Glider', meta: 'diagonal, c/4', rle: 'bo$2bo$3o!' },
+    { cat: 'Spaceships', name: 'Lightweight ship', meta: 'LWSS, c/2', rle: 'bo2bo$o$o3bo$4o!' },
+    { cat: 'Spaceships', name: 'Middleweight ship', meta: 'MWSS, c/2', rle: '3bo$bo3bo$o$o4bo$5o!' },
+    { cat: 'Spaceships', name: 'Heavyweight ship', meta: 'HWSS, c/2', rle: '3b2o$bo4bo$o$o5bo$6o!' },
+    { cat: 'Spaceships', name: 'Copperhead', meta: 'slow, c/10', rle: 'b2o2b2o$3b2o$3b2o$obo2bobo$o6bo2$o6bo$b2o2b2o$2b4o2$3b2o$3b2o!' },
+    { cat: 'Oscillators', name: 'Pulsar', meta: 'period 3',
+      rle: '2b3o3b3o2$o4bobo4bo$o4bobo4bo$o4bobo4bo$2b3o3b3o2$2b3o3b3o$o4bobo4bo$o4bobo4bo$o4bobo4bo2$2b3o3b3o!' },
+    { cat: 'Oscillators', name: 'Pentadecathlon', meta: 'period 15', rle: '2bo4bo$2ob4ob2o$2bo4bo!' },
+    { cat: 'Oscillators', name: 'Queen bee shuttle', meta: 'period 30',
+      rle: '9bo$7bobo$6bobo$2o3bo2bo11b2o$2o4bobo11b2o$7bobo$9bo!' },
+    { cat: 'Chaos & growth', name: 'R-pentomino', meta: 'settles after 1103', rle: 'b2o$2o$bo!' },
+    { cat: 'Chaos & growth', name: 'Acorn', meta: 'settles after 5206', rle: 'bo$3bo$2o2b3o!' },
+    { cat: 'Chaos & growth', name: 'Diehard', meta: 'vanishes at 130', rle: '6bo$2o$bo3b3o!' },
+    { cat: 'Chaos & growth', name: 'Switch engine line', meta: 'grows forever', rle: '8ob5o3b3o6b7ob5o!' },
+    { cat: 'Tools', name: 'Eater', meta: 'eats gliders', rle: '2o$bo$bobo$2b2o!' },
+    { cat: 'Breeders', name: 'Breeder 1', meta: 'puffer that lays glider guns',
+      rle: '404bo2bo341b$408bo340b$404bo3bo340b$405b4o340b$416b2o331b$402bo11bo4bo329b$400bobo17bo328b$342bobo46bo8bobo11bo5bo328b$342bobo44bo3bo21b6o5b6o317b$331bo10bob2o48bo30bo5bo317b$329bo3bo10b2o43bo4bo36bo317b$334bo6bo2bo45b5o30bo4bo318b$329bo4bo7b2o83b2o320b$330b5o50b2o362b$385b2o32b3o5b2o320b$385b2o2bo13bo13bo3bo4bob2o319b$368b2o12b2ob2o3bo11bobo12bo7b2obobo318b$355b2o10bo2bo8b2o2bobo4bo4b2o4bo9b2o4bo7bob2ob2o317b$355b2o11b2o9b2o2b3o3bo5b2o5bo8b2o5bo2bo3bo3b2o318b$419bobo5b3o319b2$419bobo5b3o319b$355b2o11b2o9b2o2b3o3bo5b2o5bo8b2o5bo2bo3bo3b2o318b$355b2o10bo2bo8b2o2bobo4bo4b2o4bo9b2o4bo7bob2ob2o317b$368b2o12b2ob2o3bo11bobo12bo7b2obobo318b$385b2o2bo13bo13bo3bo4bob2o319b$385b2o32b3o5b2o320b$330b5o50b2o362b$329bo4bo7b2o83b2o320b$334bo6bo2bo45b5o30bo4bo318b$329bo3bo10b2o43bo4bo36bo317b$331bo10bob2o48bo30bo5bo317b$342bobo44bo3bo21b6o5b6o317b$342bobo46bo8bobo11bo5bo328b$400b2o18bo328b$401bo12bo4bo329b$416b2o331b$477b2o270b$475b2ob2o269b$475b4o270b$476b2o271b$376bobo370b$376b2o111b2o258b$377bo107b4ob2o5b4o248b$485b6o5b6o247b$463b2o21b4o6b4ob2o246b$460b3ob2o34b2o247b$403b2o55b5o21bo262b$400b3ob2o46bo8b3o23bo261b$352bobo45b5o21b3o23bo32b4o260b$352b2o47b3o20bo2b2o54b2o3bob2o257b$353bo69bo3bobo26bo11b2o14bobobobo7b2o249b$421bo3bo9bobo13b4obo10bo2bo13bo3b3o2bo3bo2b2o247b$405b2o14bo3b2o11bo11bo2bob2o4b2o4bobo7b2o6bobo3bo4b3o2bo247b$405b2o14bo8bo3b2obo12bobo8b2o5bo8b2o7bo4b3o2bo4bo247b$422bo3bo3b3o3bo14bo44b5o248b2$328bobo91bo3bo3b3o3bo14bo44b5o248b$328b2o11b2o30b2o30b2o14bo8bo3b2obo12bobo8b2o5bo8b2o7bo4b3o2bo4bo247b$329bo11b2o30b2o30b2o14bo3b2o11bo11bo2bob2o4b2o4bobo7b2o6bobo3bo4b3o2bo247b$421bo3bo9bobo13b4obo10bo2bo13bo3b3o2bo3bo2b2o247b$423bo3bobo26bo11b2o14bobobobo7b2o249b$424bo2b2o54b2o3bob2o257b$426b3o23bo32b4o260b$452bo8b3o23bo261b$460b5o21bo262b$460b3ob2o34b2o89b2o156b$463b2o21b4o6b4ob2o87b4o155b$485b6o5b6o88b2ob2o154b$485b4ob2o5b4o91b2o155b$489b2o258b$464bo136b4o144b$464bobo133b6o143b$280bobo181b2o134b4ob2o142b$280b2o294b3o13b3o9b2o9b2o132b$281bo252bobo38b5o12bo18b4ob2o131b$516b3o14b2o2bo37b3ob2o12bo17b6o132b$515b5o12b3o2bo40b2o27bo4b4o133b$515b3ob2o10b3o72bo2bo139b$440bo77b2o11bobo2b2o59b3o149b$440bobo87b2ob3obo38b2o17b5o12b2o135b$440b2o89bo6bo37b2o16b3o14bo3bo133b$532bo4bo20b2o15bo2bo14bo3bo9bo3bo4bo132b$534b5o6b2o10bo2bo8b2o4bobo7b2o5b2o2bo4b2o5bobo5bo132b$538b2o5b2o11b2o9b2o5bo8b2o5bo6b3o9b2ob3o132b$538b2o53b8o148b2$538b2o53b8o148b$449b2o30b2o30b2o23b2o5b2o11b2o9b2o5bo8b2o5bo6b3o9b2ob3o81b2o49b$232bobo214b2o30b2o30b2o19b5o6b2o10bo2bo8b2o4bobo7b2o5b2o2bo4b2o5bobo5bo79b2ob2o48b$232b2o298bo4bo20b2o15bo2bo14bo3bo9bo3bo4bo79b4o49b$233bo297bo6bo37b2o16b3o14bo3bo81b2o50b$530b2ob3obo38b2o17b5o12b2o135b$531bobo2b2o59b3o110b2o37b$531b3o72bo2bo96b4ob2o5b4o27b$392bo139b3o2bo40b2o27bo4b4o90b6o5b6o26b$392bobo138b2o2bo37b3ob2o12bo17b6o67b2o21b4o6b4ob2o25b$392b2o140bobo38b5o12bo18b4ob2o63b3ob2o34b2o26b$576b3o13b3o9b2o9b2o7b2o55b5o21bo41b$600b4ob2o14b3ob2o46bo8b3o23bo40b$600b6o15b5o21b3o23bo32b4o39b$601b4o17b3o20bo2b2o54b2o3bob2o36b$644bo3bobo26bo11b2o14bobobobo7b2o28b$642bo3bo9bobo13b4obo10bo2bo13bo3b3o2bo3bo2b2o26b$569bo56b2o14bo3b2o11bo11bo2bob2o4b2o4bobo7b2o6bobo3bo4b3o2bo26b$184bobo381bo57b2o14bo8bo3b2obo12bobo8b2o5bo8b2o7bo4b3o2bo4bo26b$184b2o382b3o72bo3bo3b3o3bo14bo44b5o27b$185bo563b$643bo3bo3b3o3bo14bo44b5o27b$562b2o30b2o30b2o14bo8bo3b2obo12bobo8b2o5bo8b2o7bo4b3o2bo4bo26b$562b2o30b2o30b2o14bo3b2o11bo11bo2bob2o4b2o4bobo7b2o6bobo3bo4b3o2bo26b$344bo297bo3bo9bobo13b4obo10bo2bo13bo3b3o2bo3bo2b2o26b$344bobo198bo98bo3bobo26bo11b2o14bobobobo7b2o28b$344b2o198bo100bo2b2o54b2o3bob2o36b$544b3o100b3o23bo32b4o39b$673bo8b3o23bo40b$681b5o21bo41b$681b3ob2o34b2o26b$684b2o21b4o6b4ob2o25b$706b6o5b6o26b$706b4ob2o5b4o27b$136bobo571b2o37b$136b2o547bo63b$137bo547bobo61b$685b2o62b3$296bo452b$296bobo198bo251b$296b2o198bo252b$496b3o162bo55b2o30b$661bobo52b4o29b$661b2o53b2ob2o28b$718b2o29b2$727b4o18b$726b6o17b$88bobo635b4ob2o16b$88b2o547bo64b3o25b2o9b2o6b$89bo547bobo61b5o31b4ob2o5b$637b2o62b3ob2o16b2o12b6o6b$665b2o37b2o16bobo13b4o7b$664bo2bo53bo2bo12bo11b$248bo412b2obo61bo9bobo10b$248bobo198bo216b2o52bo15bobo10b$248b2o198bo212bo3b2o39b2o17bobobo10b2o7b$448b3o212bobo22b2o15bo2bo13bo2bobo2bo9bobo6b$643b2o30b2o10bo2bo4bo3b2o4bobo7b2o6b2o5bo2bo8bo6b$643b2o23b2o5b2o11b2o5bo3b2o5bo8b2o11bobobo2bo4b3o6b$668b2o55b2obo3bo2bo13b2$668b2o55b2obo3bo2bo13b$3b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o23b2o5b2o11b2o5bo3b2o5bo8b2o11bobobo2bo4b3o6b$3b2o30b2o3bobo24b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o10bo2bo4bo3b2o4bobo7b2o6b2o5bo2bo8bo6b$40b2o547bo73bobo22b2o15bo2bo13bo2bobo2bo9bobo6b$41bo547bobo69bo3b2o39b2o17bobobo10b2o7b$589b2o75b2o52bo15bobo10b$3bo657b2obo61bo9bobo10b$2b3o659bo2bo53bo2bo12bo11b$bo3bo194bo464b2o37b2o16bobo13b4o7b$ob3obo193bobo198bo299b3ob2o16b2o12b6o6b$b5o194b2o198bo300b5o31b4ob2o5b$196b2o30b2o30b2o30b2o30b2o30b2o30b2o10b3o17b2o30b2o30b2o30b2o30b2o152b3o25b2o9b2o6b$35b2o30b2o30b2o30b2o30b2o30bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo175b4ob2o16b$35bobo29bobo29bobo29bobo29bobo29bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo175b6o17b$36b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o177b4o18b$6b3o692bo47b$8bo691bo48b$7bo741b$701bobo45b$703bo45b$701bo47b$702bo46b2$38b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o371b4o14b$4b3o30bobo29bobo29bobo29bobo29bobo29bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo369b6o13b$3bo3bo29b2o30b2o30b2o30b2o30b2o30bo2bo28bo2bo28bo2bo28bo2bo28bo2bo28bo2bo229b2o138b4ob2o12b$2bo5bo189b2o30b2o30b2o30b2o30b2o30b2o229b2o115b3o25b2o9b2o2b$2b2obob2o193b2o387bo113b5o15b3o13b4ob2ob$202bobo461b2o37b3ob2o14bo15b6o2b$202bo464b2o39b2o18bo13b4o3b$5bo659bobo59bo12bo8b$4bobo657b3o71b2o9b$4bobo34b2o621bo2bo62bo8bo2bo6b$5bo35bobo356b2o262bob3o39b2o19b4o7b3ob2o3b$41bo357b2o264bo2bo21b2o15bo2bo21bo13bo2b$5b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o10bo19b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o19b2o9b2o10bo2bo8b2o4bobo7b2o5b4o2bob2o12bo2b$5b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o30b2o23b2o5b2o11b2o9b2o5bo8b2o5bobobobo4b2o5bo2b2o2b$670b2o53b2o2bobo11b2o4b2$670b2o53b2o2bobo11b2o4b$422bo30b2o30b2o30b2o30b2o30b2o30b2o30b2o23b2o5b2o11b2o9b2o5bo8b2o5bobobobo4b2o5bo2b2o2b$422bo30b2o30b2o30b2o30b2o30b2o30b2o23b2o5b2o19b2o9b2o10bo2bo8b2o4bobo7b2o5b4o2bob2o12bo2b$424b2o211b2o26bo2bo21b2o15bo2bo21bo13bo2b$250b2o387bo24bob3o39b2o19b4o7b3ob2o3b$250bobo411bo2bo62bo8bo2bo6b$250bo413b3o71b2o9b$665bobo59bo12bo8b$667b2o39b2o18bo13b4o3b$89b2o575b2o37b3ob2o14bo15b6o2b$89bobo356b2o212b2o41b5o15b3o13b4ob2ob$89bo357b2o212b2o43b3o25b2o9b2o2b$449bo213bo66b4ob2o12b$730b6o13b$731b4o14b2$479b6o6b2o229b2o25b$478bo5bo4bo4bo225b2ob2o24b$472b2o10bo10bo190b2o32b4o25b$414b2o38b5o12b2o5bo4bo5bo5bo189b2o34b2o26b$298b2o113b3o37bo4bo14bo6b2o8b6o191bo61b$298bobo93b5o12b2o3bo41bo27bo262b$298bo94bo4bo12bo3bo37bo3bo28b3o260b$398bo11bo44bo21bo7bob2o2bo257b$393bo3bo12b3o2b2o59b3o8b3o2bo256b$137b2o256bo14bobob3o38b2o16b3o10b5o2bo255b$137bobo271b3ob2o20b2o15bo2bo14bo3bo3bo5b3obob3o215b2o37b$137bo275b2o9b2o10bo2bo8b2o4bobo7b2o5bo2bobo4bo9b2ob2o213b2o38b$417b2o5b2o11b2o9b2o5bo8b2o5bo8bo9b2ob2o216bo37b$417b2o53b8o252b6o6b2o3b$731bo5bo4bo4bob$417b2o53b8o257bo10bo$360b2o30b2o23b2o5b2o11b2o9b2o5bo8b2o5bo8bo9b2ob2o212b5o19bo4bo5bo5bo$360b2o30b2o19b2o9b2o10bo2bo8b2o4bobo7b2o5bo2bobo4bo9b2ob2o210bo4bo20bobo8b6o$411b3ob2o20b2o15bo2bo14bo3bo3bo5b3obob3o152b5o59bo37b$410bobob3o38b2o16b3o10b5o2bo152bo4bo21bo32bo3bo20bo2bo14b$346b2o62b3o2b2o59b3o8b3o2bo158bo20bobo33bo21b3ob2o13b$346bobo61bo44bo21bo7bob2o2bo154bo3bo24bo53b2o3bob2o11b$346bo64bo3bo37bo3bo28b3o159bo21bob2o24b2obo12b2o14bo3bo9b3o2b$411b2o3bo41bo27bo181bob2o25b4ob2o9bo2bo13bobobob2o4bo3b2ob$413b3o37bo4bo14bo6b2o8b6o155b2o13b3o2b2o7b2ob2o11bo4b2o4b2o4bobo7b2o6b5obobo2bobo2b2o$185b2o227b2o38b5o12b2o5bo4bo5bo5bo155b2o14b2o2b2o3bo4b3o12bobo8b2o5bo8b2o7bo4b2o2bo5bob$185bobo284b2o10bo10bo180b2o3b2o14bo40bo3b5o2b$185bo292bo5bo4bo4bo254b$370b2o107b6o6b2o183b2o3b2o14bo40bo3b5o2b$370bobo278b2o14b2o2b2o3bo4b3o12bobo8b2o5bo8b2o7bo4b2o2bo5bob$370bo97bo2bo179b2o13b3o2b2o7b2ob2o11bo4b2o4b2o4bobo7b2o6b5obobo2bobo2b2o$472bo195bob2o25b4ob2o9bo2bo13bobobob2o4bo3b2ob$468bo3bo175bo21bob2o24b2obo12b2o14bo3bo9b3o2b$469b4o173bo3bo24bo53b2o3bob2o11b$651bo20bobo33bo21b3ob2o13b$646bo4bo21bo32bo3bo20bo2bo14b$394b2o251b5o59bo37b$394bobo309bo4bo20bobo8b6o$394bo312b5o19bo4bo5bo5bo$737bo10bo$731bo5bo4bo4bob$233b2o497b6o6b2o3b$233bobo513b$233bo487bo2bo24b$418b2o305bo23b$418bobo300bo3bo23b$418bo303b4o23b6$442b2o305b$442bobo304b$442bo306b3$281b2o466b$281bobo465b$281bo467b$466b2o281b$466bobo280b$466bo282b$491b2o256b$487b4ob2o5b4o246b$487b6o5b6o245b$465b2o21b4o6b4ob2o244b$462b3ob2o34b2o245b$462b5o21bo260b$454bo8b3o23bo259b$428b3o23bo32b4o258b$426bo2b2o54b2o3bob2o255b$425bo3bobo26bo11b2o14bobobobo7b2o247b$329b2o92bo3bo9bobo13b4obo10bo2bo13bo3b3o2bo3bo2b2o245b$329bobo11b2o30b2o30b2o14bo3b2o11bo11bo2bob2o4b2o4bobo7b2o6bobo3bo4b3o2bo245b$329bo13b2o30b2o30b2o14bo8bo3b2obo12bobo8b2o5bo8b2o7bo4b3o2bo4bo245b$424bo3bo3b3o3bo14bo44b5o246b2$424bo3bo3b3o3bo14bo44b5o246b$407b2o14bo8bo3b2obo12bobo8b2o5bo8b2o7bo4b3o2bo4bo245b$407b2o14bo3b2o11bo11bo2bob2o4b2o4bobo7b2o6bobo3bo4b3o2bo245b$353b2o68bo3bo9bobo13b4obo10bo2bo13bo3b3o2bo3bo2b2o245b$353bobo69bo3bobo26bo11b2o14bobobobo7b2o247b$353bo49b3o20bo2b2o54b2o3bob2o255b$402b5o21b3o23bo32b4o258b$402b3ob2o46bo8b3o23bo259b$405b2o55b5o21bo260b$462b3ob2o34b2o245b$465b2o21b4o6b4ob2o244b$377b2o108b6o5b6o245b$377bobo107b4ob2o5b4o246b$377bo113b2o256b2$478b2o269b$477b4o268b$477b2ob2o267b$479b2o268b$401b2o346b$401bobo16b2o327b$401bo14b4ob2o5b4o317b$416b6o5b6o316b$374bo19b2o21b4o6b4ob2o315b$372b2obo15b3ob2o34b2o316b$334b2o35bo3bo15b5o353b$331b3ob2o30b4obobo17b3o354b$331b5o30bobo3b2o12b2o33bo327b$332b3o20bo4b2o4bobo16bo2bo32b2o5b3o318b$354bobo2b2obo2b2ob2o18bo15bo14bo2bo3b2o321b$353bo3bo2b2ob3o2b4o11b2o5b2o11b2o12b3o6bo4b2o316b$340b2o12bo2bo4bo3b2obob2o17b2o4b2o4b3o7b2o4b2o5b2ob2o2bo316b$340b2o12b2ob2o9b2ob2o11bobo9b2o14b2o5bobo10bo316b$370bo14bo35bo7b3o317b2$370bo14bo35bo7b3o317b$340b2o12b2ob2o9b2ob2o11bobo9b2o14b2o5bobo10bo316b$340b2o12bo2bo4bo3b2obob2o17b2o4b2o4b3o7b2o4b2o5b2ob2o2bo316b$353bo3bo2b2ob3o2b4o11b2o5b2o11b2o12b3o6bo4b2o316b$354bobo2b2obo2b2ob2o18bo15bo14bo2bo3b2o321b$332b3o20bo4b2o4bobo16bo2bo32b2o5b3o318b$331b5o30bobo3b2o12b2o33bo327b$331b3ob2o30b4obobo17b3o354b$334b2o35bo3bo15b5o353b$372b2obo15b3ob2o34b2o316b$374bo19b2o21b4o6b4ob2o315b$416b6o5b6o316b$416b4ob2o5b4o317b$403b2o15b2o327b$402bo346b$407b2o340b$406b4o339b$406b2ob2o338b$408b2o!' },
+  ];
+  function parseRLE(s) {
+    const cells = []; let x = 0, y = 0;
+    for (const [, n, c] of s.matchAll(/(\d*)([bo$!])/g)) {
+      const k = n ? +n : 1;
+      if (c === 'b') x += k;
+      else if (c === 'o') { for (let i = 0; i < k; i++) cells.push([x + i, y]); x += k; }
+      else if (c === '$') { y += k; x = 0; }
+      else break;
+    }
+    return cells;
+  }
+  PATTERNS.forEach(p => p.cells = parseRLE(p.rle));
+
+  // orientation shared by all patterns
+  let rot = 0, flip = false;
+  function oriented(cells) {
+    let out = cells.map(([x, y]) => [flip ? -x : x, y]);
+    for (let i = 0; i < rot; i++) out = out.map(([x, y]) => [-y, x]);
+    let mx = Infinity, my = Infinity, Mx = -Infinity, My = -Infinity;
+    for (const [x, y] of out) { mx = Math.min(mx, x); my = Math.min(my, y); Mx = Math.max(Mx, x); My = Math.max(My, y); }
+    return { cells: out.map(([x, y]) => [x - mx, y - my]), w: Mx - mx + 1, h: My - my + 1 };
+  }
+  // pattern cells placed so its centre sits on (cx, cy)
+  function placedCells(pat, cx, cy) {
+    const o = oriented(pat.cells);
+    const ox = cx - Math.floor(o.w / 2), oy = cy - Math.floor(o.h / 2);
+    return o.cells.map(([x, y]) => [x + ox, y + oy]);
+  }
+
+  // ================= World: sparse, effectively infinite =================
+  const SIZE = 1048576, OFF = 524288;
+  const key = (x, y) => (x + OFF) * SIZE + (y + OFF);
+  const kx = k => Math.floor(k / SIZE) - OFF;
+  const ky = k => (k % SIZE) - OFF;
+  const inRange = (x, y) => x >= -OFF && x < OFF && y >= -OFF && y < OFF;
+
+  let live = new Set();
+  let gen = 0;
+  const NB = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (dx || dy) NB.push(dx * SIZE + dy);
+
+  function step() {
+    const counts = new Map();
+    for (const k of live) for (let i = 0; i < 8; i++) { const n = k + NB[i]; counts.set(n, (counts.get(n) || 0) + 1); }
+    const next = new Set();
+    for (const [k, c] of counts) if ((c === 3 || (c === 2 && live.has(k))) && inRange(kx(k), ky(k))) next.add(k);
+    live = next; gen++;
+  }
+
+
+  // ================= History =================
+  const undoStack = [], redoStack = [], MAX_HIST = 80;
+  let edited = true, startSnap = null;
+  function pushUndo() {
+    undoStack.push({ cells: new Set(live), gen });
+    if (undoStack.length > MAX_HIST) undoStack.shift();
+    redoStack.length = 0; edited = true;
+  }
+  function undo() { if (!undoStack.length) return; redoStack.push({ cells: live, gen }); const s = undoStack.pop(); live = s.cells; gen = s.gen; edited = true; dirty(); }
+  function redo() { if (!redoStack.length) return; undoStack.push({ cells: live, gen }); const s = redoStack.pop(); live = s.cells; gen = s.gen; edited = true; dirty(); }
+  function markStart() { if (edited || !startSnap) { startSnap = { cells: new Set(live), gen }; edited = false; } }
+  function rewind() { if (!startSnap) return; setRunning(false); pushUndo(); live = new Set(startSnap.cells); gen = startSnap.gen; edited = false; dirty(); }
+
+  // ================= View =================
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, dpr = 1;
+  const view = { x: 0, y: 0, s: 16 };
+  const MIN_S = 0.5, MAX_S = 120;
+  const clampS = s => Math.max(MIN_S, Math.min(MAX_S, s));
+  function resize() {
+    const oW = W, oH = H;
+    dpr = window.devicePixelRatio || 1; W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    if (oW) { view.x -= (W - oW) / 2 / view.s; view.y -= (H - oH) / 2 / view.s; }
+    dirty();
+  }
+  function zoomAt(px, py, f) {
+    const wx = view.x + px / view.s, wy = view.y + py / view.s;
+    view.s = clampS(view.s * f); view.x = wx - px / view.s; view.y = wy - py / view.s; dirty();
+  }
+  function centerOn(cx, cy, s) { view.s = clampS(s); view.x = cx - W / 2 / view.s; view.y = cy - H / 2 / view.s; dirty(); }
+  function fit() {
+    if (!live.size) { centerOn(0, 0, 16); return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const k of live) { const x = kx(k), y = ky(k); if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    centerOn(x0 + bw / 2, y0 + bh / 2, Math.min((W - 60) / bw, (H - 200) / bh, 40));
+  }
+  const toCell = (px, py) => [Math.floor(view.x + px / view.s), Math.floor(view.y + py / view.s)];
+
+  // ================= Rendering =================
+  let needsDraw = true, showGrid = true, hover = null, preview = null; // preview: {pat, cx, cy}
+  const dirty = () => { needsDraw = true; };
+  const genEl = document.getElementById('gen'), popEl = document.getElementById('pop'), zoomEl = document.getElementById('zoom');
+
+  function cellRects(list, gap) {
+    const s = view.s, minSize = 1 / dpr;
+    for (const [x, y] of list) {
+      const sx = Math.round((x - view.x) * s * dpr) / dpr, sy = Math.round((y - view.y) * s * dpr) / dpr;
+      const ex = Math.round((x + 1 - view.x) * s * dpr) / dpr, ey = Math.round((y + 1 - view.y) * s * dpr) / dpr;
+      ctx.rect(sx + gap, sy + gap, Math.max(ex - sx - gap, minSize), Math.max(ey - sy - gap, minSize));
+    }
+  }
+
+  function draw() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#0d1015'; ctx.fillRect(0, 0, W, H);
+    const s = view.s;
+    const cx0 = Math.floor(view.x), cy0 = Math.floor(view.y), cx1 = Math.ceil(view.x + W / s), cy1 = Math.ceil(view.y + H / s);
+
+    if (showGrid && s >= 5) {
+      const lw = 1 / dpr;
+      for (const major of [false, true]) {
+        ctx.beginPath();
+        for (let x = cx0; x <= cx1; x++) { if (major !== (x % 10 === 0)) continue; ctx.rect(Math.round((x - view.x) * s * dpr) / dpr, 0, lw, H); }
+        for (let y = cy0; y <= cy1; y++) { if (major !== (y % 10 === 0)) continue; ctx.rect(0, Math.round((y - view.y) * s * dpr) / dpr, W, lw); }
+        ctx.fillStyle = major ? 'rgba(255,255,255,.11)' : 'rgba(255,255,255,.055)';
+        ctx.fill();
+      }
+    }
+
+    const gap = s >= 6 ? 1 / dpr : 0;
+    const visible = [];
+    for (const k of live) {
+      const x = kx(k); if (x < cx0 - 1 || x > cx1) continue;
+      const y = ky(k); if (y < cy0 - 1 || y > cy1) continue;
+      visible.push([x, y]);
+    }
+    ctx.fillStyle = '#e9eef4'; ctx.beginPath(); cellRects(visible, gap); ctx.fill();
+
+    if (stroke && stroke.line) {
+      ctx.fillStyle = stroke.erase ? 'rgba(255,128,128,.6)' : 'rgba(95,211,168,.7)';
+      ctx.beginPath(); cellRects(lineCells(stroke), gap); ctx.fill();
+    }
+    if (preview) {
+      const cells = placedCells(preview.pat, preview.cx, preview.cy);
+      ctx.fillStyle = 'rgba(95,211,168,.55)'; ctx.beginPath(); cellRects(cells, gap); ctx.fill();
+      const o = oriented(preview.pat.cells);
+      const ox = preview.cx - Math.floor(o.w / 2), oy = preview.cy - Math.floor(o.h / 2);
+      ctx.strokeStyle = 'rgba(95,211,168,.5)'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+      ctx.strokeRect((ox - view.x) * s - 2, (oy - view.y) * s - 2, o.w * s + 4, o.h * s + 4); ctx.setLineDash([]);
+    } else if (hover && !stroke && !panState) {
+      const [hx, hy] = brushOrigin(hover[0], hover[1]);
+      ctx.strokeStyle = tool === 'erase' || hover[2] ? 'rgba(255,128,128,.85)' : 'rgba(95,211,168,.85)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect((hx - view.x) * s + .75, (hy - view.y) * s + .75, Math.max(brush * s - 1.5, 2), Math.max(brush * s - 1.5, 2));
+    }
+
+    genEl.textContent = gen.toLocaleString();
+    popEl.textContent = live.size.toLocaleString();
+    zoomEl.textContent = s >= 10 ? Math.round(s) : s.toFixed(1);
+  }
+
+  // ================= Drawing tools =================
+  let tool = 'draw', brush = 1;
+  const brushOrigin = (x, y) => [x - Math.floor((brush - 1) / 2), y - Math.floor((brush - 1) / 2)];
+  function applyBrush(x, y, erase) {
+    const [ox, oy] = brushOrigin(x, y);
+    for (let i = 0; i < brush; i++) for (let j = 0; j < brush; j++) {
+      const cx = ox + i, cy = oy + j; if (!inRange(cx, cy)) continue;
+      const k = key(cx, cy); if (erase) live.delete(k); else live.add(k);
+    }
+  }
+  function line(x0, y0, x1, y1, fn) {
+    const dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    let err = dx + dy;
+    for (;;) { fn(x0, y0); if (x0 === x1 && y0 === y1) break; const e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; } if (e2 <= dx) { err += dx; y0 += sy; } }
+  }
+  function placePattern(pat, cx, cy) {
+    pushUndo();
+    for (const [x, y] of placedCells(pat, cx, cy)) if (inRange(x, y)) live.add(key(x, y));
+    const o = oriented(pat.cells);
+    if (o.w * view.s > W * 0.9 || o.h * view.s > H * 0.7)   // too big to see: zoom out to show it
+      centerOn(cx, cy, Math.min(W * 0.85 / o.w, (H - 200) / o.h));
+    dirty();
+  }
+
+  // ================= Placement (armed pattern) =================
+  let armed = null;
+  const toast = document.getElementById('toast');
+  function ensureFits(pat) {     // zoom out around the screen centre so a big pattern's preview is visible
+    const o = oriented(pat.cells);
+    if (o.w * view.s > W * 0.9 || o.h * view.s > H * 0.7) {
+      const s2 = clampS(Math.min(W * 0.85 / o.w, (H - 200) / o.h));
+      zoomAt(W / 2, H / 2, s2 / view.s);
+    }
+  }
+  function arm(pat) {
+    armed = pat;
+    if (pat) ensureFits(pat);
+    document.querySelectorAll('.tile').forEach(t => t.classList.toggle('armed', t._pat === pat));
+    if (pat) { toast.innerHTML = `Tap the grid to place <b>${pat.name}</b> · <kbd>T</kbd> rotate · <kbd>Esc</kbd> cancel`; toast.classList.remove('hidden'); }
+    else { toast.classList.add('hidden'); preview = null; }
+    dirty();
+  }
+
+  // ================= Input =================
+  let stroke = null;        // {id, erase, last, touch}
+  let panState = null;      // middle-mouse pan
+  const touches = new Map();
+  let placeTap = null;      // touch tap candidate while a pattern is armed
+  let lastPenTime = -1e9;
+  const PALM_MS = 600;
+  let fingerDraws = false;
+
+  const isEraseEvent = e => tool === 'erase' || e.button === 2 || e.button === 5 || (e.buttons & 32) !== 0 || (e.buttons & 2) !== 0;
+
+  function beginStroke(e, isTouch) {
+    const [x, y] = toCell(e.clientX, e.clientY);
+    if (tool === 'line' || e.shiftKey) {
+      stroke = { id: e.pointerId, erase: isEraseEvent(e), line: true, start: [x, y], end: [x, y], touch: isTouch };
+      dirty(); return;
+    }
+    pushUndo();
+    stroke = { id: e.pointerId, erase: isEraseEvent(e), last: [x, y], touch: isTouch };
+    applyBrush(x, y, stroke.erase); dirty();
+  }
+  function snapEnd([x0, y0], [x1, y1]) {
+    const dx = x1 - x0, dy = y1 - y0;
+    if (!dx && !dy) return [x1, y1];
+    const a = Math.atan2(dy, dx), q = Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
+    if (Math.abs(a - q) > 6 * Math.PI / 180) return [x1, y1];
+    const oct = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
+    if (oct % 4 === 0) return [x1, y0];
+    if (oct % 4 === 2) return [x0, y1];
+    const m = Math.round((Math.abs(dx) + Math.abs(dy)) / 2);
+    return [x0 + Math.sign(dx) * m, y0 + Math.sign(dy) * m];
+  }
+  function lineCells(st) {
+    const out = new Map();
+    line(st.start[0], st.start[1], st.end[0], st.end[1], (cx, cy) => {
+      const [ox, oy] = brushOrigin(cx, cy);
+      for (let i = 0; i < brush; i++) for (let j = 0; j < brush; j++) out.set(key(ox + i, oy + j), [ox + i, oy + j]);
+    });
+    return [...out.values()];
+  }
+  function commitLine(st) {
+    pushUndo();
+    for (const [x, y] of lineCells(st)) { if (!inRange(x, y)) continue; const k = key(x, y); if (st.erase) live.delete(k); else live.add(k); }
+    dirty();
+  }
+  function continueStroke(e) {
+    if (stroke.line) {
+      const end = snapEnd(stroke.start, toCell(e.clientX, e.clientY));
+      if (end[0] !== stroke.end[0] || end[1] !== stroke.end[1]) { stroke.end = end; dirty(); }
+      return;
+    }
+    const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
+    for (const ev of (evs.length ? evs : [e])) {
+      const [x, y] = toCell(ev.clientX, ev.clientY), [lx, ly] = stroke.last;
+      if (x === lx && y === ly) continue;
+      line(lx, ly, x, y, (cx, cy) => applyBrush(cx, cy, stroke.erase));
+      stroke.last = [x, y];
+    }
+    dirty();
+  }
+  function cancelStroke() {           // a 2nd finger arrived: undo the accidental finger stroke
+    if (!stroke.line) { const s = undoStack.pop(); if (s) { live = s.cells; gen = s.gen; } }
+    stroke = null; dirty();
+  }
+
+  const centroid = () => { let x = 0, y = 0; for (const p of touches.values()) { x += p.x; y += p.y; } return { x: x / touches.size, y: y / touches.size }; };
+  const spread = () => { if (touches.size < 2) return 0; const c = centroid(); let d = 0; for (const p of touches.values()) d += Math.hypot(p.x - c.x, p.y - c.y); return d / touches.size; };
+
+  canvas.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch') {
+      if ((stroke && !stroke.touch) || panState || performance.now() - lastPenTime < PALM_MS) return; // palm rejection
+      canvas.setPointerCapture(e.pointerId);
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      hover = null;
+      if (touches.size === 1) {
+        if (armed) { placeTap = { id: e.pointerId, x: e.clientX, y: e.clientY }; const [cx, cy] = toCell(e.clientX, e.clientY); preview = { pat: armed, cx, cy }; }
+        else if (fingerDraws) beginStroke(e, true);
+      } else {
+        placeTap = null;
+        if (stroke && stroke.touch) cancelStroke();
+      }
+      dirty();
+      return;
+    }
+    if (e.pointerType === 'pen') lastPenTime = performance.now();
+    if (stroke || panState) return;
+    if (e.button === 1) {
+      e.preventDefault(); canvas.setPointerCapture(e.pointerId);
+      panState = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.classList.add('panning'); dirty(); return;
+    }
+    if (armed && e.button === 0) {
+      const [cx, cy] = toCell(e.clientX, e.clientY);
+      placePattern(armed, cx, cy); if (!e.shiftKey) arm(null); return;
+    }
+    if (armed && e.button === 2) { arm(null); return; }
+    if (e.button === 0 || e.button === 2 || e.button === 5) {
+      if (touches.size) { touches.clear(); if (stroke && stroke.touch) cancelStroke(); }
+      canvas.setPointerCapture(e.pointerId); beginStroke(e, false);
+    }
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    if (e.pointerType === 'pen') lastPenTime = performance.now();
+    if (e.pointerType === 'touch') {
+      const p = touches.get(e.pointerId); if (!p) return;
+      if (stroke && stroke.id === e.pointerId) { p.x = e.clientX; p.y = e.clientY; continueStroke(e); return; }
+      if (placeTap && placeTap.id === e.pointerId && Math.hypot(e.clientX - placeTap.x, e.clientY - placeTap.y) > 10) placeTap = null;
+      const before = centroid(), d0 = spread();
+      p.x = e.clientX; p.y = e.clientY;
+      const after = centroid(), d1 = spread();
+      const wx = view.x + before.x / view.s, wy = view.y + before.y / view.s;
+      if (touches.size > 1 && d0 > 0 && d1 > 0) view.s = clampS(view.s * d1 / d0);
+      view.x = wx - after.x / view.s; view.y = wy - after.y / view.s;
+      dirty(); return;
+    }
+    if (panState && e.pointerId === panState.id) {
+      view.x -= (e.clientX - panState.x) / view.s; view.y -= (e.clientY - panState.y) / view.s;
+      panState.x = e.clientX; panState.y = e.clientY; dirty(); return;
+    }
+    if (stroke && e.pointerId === stroke.id) { continueStroke(e); return; }
+    const [x, y] = toCell(e.clientX, e.clientY);
+    if (armed) { if (!preview || preview.cx !== x || preview.cy !== y) { preview = { pat: armed, cx: x, cy: y }; dirty(); } return; }
+    const er = (e.buttons & 32) !== 0;
+    if (!hover || hover[0] !== x || hover[1] !== y || hover[2] !== er) { hover = [x, y, er]; dirty(); }
+  });
+
+  function endPointer(e) {
+    if (e.pointerType === 'touch') {
+      if (placeTap && placeTap.id === e.pointerId && e.type === 'pointerup' && armed) {
+        const [cx, cy] = toCell(e.clientX, e.clientY); placePattern(armed, cx, cy); arm(null);
+      }
+      if (placeTap && placeTap.id === e.pointerId) placeTap = null;
+      if (stroke && stroke.id === e.pointerId) { if (stroke.line && e.type === 'pointerup') commitLine(stroke); stroke = null; dirty(); }
+      touches.delete(e.pointerId); return;
+    }
+    if (e.pointerType === 'pen') lastPenTime = performance.now();
+    if (stroke && e.pointerId === stroke.id) { if (stroke.line && e.type === 'pointerup') commitLine(stroke); stroke = null; dirty(); }
+    if (panState && e.pointerId === panState.id) { panState = null; canvas.classList.remove('panning'); dirty(); }
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') { hover = null; if (armed) preview = null; dirty(); } });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
+  canvas.addEventListener('auxclick', e => e.preventDefault());
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    let dy = e.deltaY; if (e.deltaMode === 1) dy *= 33; else if (e.deltaMode === 2) dy *= H;
+    zoomAt(e.clientX, e.clientY, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)));
+  }, { passive: false });
+  ['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault()));
+
+  // ================= Patterns panel =================
+  const plist = document.getElementById('plist');
+  function drawThumb(cv, pat) {
+    const r = window.devicePixelRatio || 1, cw = cv.clientWidth || 100, ch = cv.clientHeight || 56;
+    cv.width = cw * r; cv.height = ch * r;
+    const c = cv.getContext('2d'); c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, cw, ch);
+    const o = oriented(pat.cells);
+    const sz = Math.min((cw - 8) / o.w, (ch - 8) / o.h, 9);
+    const ox = (cw - o.w * sz) / 2, oy = (ch - o.h * sz) / 2, g = sz >= 4 ? 0.6 : 0;
+    c.fillStyle = '#e9eef4';
+    for (const [x, y] of o.cells) c.fillRect(ox + x * sz + g, oy + y * sz + g, Math.max(sz - g, 0.8), Math.max(sz - g, 0.8));
+  }
+  function redrawThumbs() { document.querySelectorAll('.tile').forEach(t => drawThumb(t._cv, t._pat)); if (preview) dirty(); }
+
+  let lastCat = null, grid2 = null, drag = null;
+  for (const pat of PATTERNS) {
+    if (pat.cat !== lastCat) {
+      const h = document.createElement('h4'); h.textContent = pat.cat; plist.appendChild(h);
+      grid2 = document.createElement('div'); grid2.className = 'grid2'; plist.appendChild(grid2); lastCat = pat.cat;
+    }
+    const t = document.createElement('div'); t.className = 'tile'; t.title = `${pat.name} — drag onto the grid, or tap then tap the grid`;
+    const cv = document.createElement('canvas');
+    t.innerHTML = `<div class="name"></div><div class="meta"></div>`;
+    t.prepend(cv); t.querySelector('.name').textContent = pat.name; t.querySelector('.meta').textContent = pat.meta;
+    t._pat = pat; t._cv = cv;
+    grid2.appendChild(t);
+
+    t.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.pointerType === 'pen') lastPenTime = performance.now();
+      drag = { pat, id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false };
+      try { t.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    t.addEventListener('pointermove', e => {
+      if (!drag || drag.id !== e.pointerId) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6) { drag.moved = true; if (armed) arm(null); ensureFits(pat); }
+      if (!drag.moved) return;
+      const over = document.elementFromPoint(e.clientX, e.clientY) === canvas;
+      if (over) { const [cx, cy] = toCell(e.clientX, e.clientY); preview = { pat, cx, cy }; } else preview = null;
+      dirty();
+    });
+    t.addEventListener('pointerup', e => {
+      if (!drag || drag.id !== e.pointerId) return;
+      const d = drag; drag = null;
+      if (d.moved) {
+        if (document.elementFromPoint(e.clientX, e.clientY) === canvas) { const [cx, cy] = toCell(e.clientX, e.clientY); placePattern(pat, cx, cy); }
+        preview = null; dirty();
+      } else arm(armed === pat ? null : pat);
+    });
+    t.addEventListener('pointercancel', () => { drag = null; preview = null; dirty(); });   // list scrolled instead
+    t.addEventListener('dragstart', e => e.preventDefault());
+  }
+
+  // ================= Simulation loop =================
+  const SPEEDS = [1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 240, 480];
+  let running = false, gps = 30, acc = 0, lastT = performance.now();
+  const playBtn = document.getElementById('play');
+  function setRunning(r) { if (r) markStart(); running = r; acc = 0; playBtn.textContent = r ? '❚❚ Pause' : '▶ Play'; }
+  function frame(t) {
+    const dt = Math.min(t - lastT, 250); lastT = t;
+    if (running) {
+      acc += dt * gps / 1000;
+      let n = Math.min(Math.floor(acc), 64); acc -= Math.floor(acc);
+      const t0 = performance.now();
+      while (n-- > 0) { step(); if (performance.now() - t0 > 25) { acc = 0; break; } }
+      needsDraw = true;
+    }
+    if (needsDraw) { needsDraw = false; draw(); }
+    requestAnimationFrame(frame);
+  }
+
+  // ================= UI wiring =================
+  const $ = id => document.getElementById(id);
+  const drawBtn = $('toolDraw'), lineBtn = $('toolLine'), eraseBtn = $('toolErase'), brushBtn = $('brush'), gridBtn = $('grid'), fingerBtn = $('finger');
+    const speed = $('speed'), speedOut = $('speedOut'), help = $('help'), patterns = $('patterns'), patBtn = $('patBtn'), helpBtn = $('helpBtn');
+  const narrow = () => window.innerWidth < 820;
+
+  function setTool(t) { tool = t; drawBtn.classList.toggle('on', t === 'draw'); eraseBtn.classList.toggle('on', t === 'erase'); lineBtn.classList.toggle('on', t === 'line'); if (armed) arm(null); dirty(); }
+  function setBrush(b) { brush = Math.max(1, Math.min(9, b)); brushBtn.textContent = 'Brush ' + brush; dirty(); }
+  function setSpeed(i) { i = Math.max(0, Math.min(SPEEDS.length - 1, i)); speed.value = i; gps = SPEEDS[i]; speedOut.textContent = gps + '/s'; }
+  function setFinger(v) { fingerDraws = v; fingerBtn.textContent = v ? '☝ Finger: draw' : '☝ Finger: pan'; fingerBtn.classList.toggle('on', v);
+    try { localStorage.setItem('lifeSketch.fingerDraws', v ? '1' : '0'); } catch (_) {} }
+  function doStep() { setRunning(false); markStart(); step(); dirty(); }
+  function clearAll() { setRunning(false); pushUndo(); live = new Set(); gen = 0; dirty(); }
+  function randomFill() {
+    const [x0, y0] = toCell(0, 0), [x1, y1] = toCell(W, H);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4e6) centerOn(view.x + W / 2 / view.s, view.y + H / 2 / view.s, Math.sqrt(W * H / 4e6) * 1.05);
+    pushUndo();
+    const [a0, b0] = toCell(0, 0), [a1, b1] = toCell(W, H);
+    for (let x = a0; x <= a1; x++) for (let y = b0; y <= b1; y++) if (Math.random() < 0.22 && inRange(x, y)) live.add(key(x, y));
+    dirty();
+  }
+  function toggleGrid() { showGrid = !showGrid; gridBtn.classList.toggle('on', showGrid); dirty(); }
+  function showPanel(which, show) {
+    const el = which === 'help' ? help : patterns, btn = which === 'help' ? helpBtn : patBtn;
+    el.classList.toggle('hidden', !show); btn.classList.toggle('on', show);
+    if (show && narrow()) { const other = which === 'help' ? 'patterns' : 'help'; if (!(other === 'help' ? help : patterns).classList.contains('hidden')) showPanel(other, false); }
+    if (show && which === 'patterns') redrawThumbs();
+  }
+  const togglePanel = w => showPanel(w, (w === 'help' ? help : patterns).classList.contains('hidden'));
+  function rotate() { rot = (rot + 1) % 4; redrawThumbs(); }
+  function mirror() { flip = !flip; redrawThumbs(); }
+
+  playBtn.onclick = () => setRunning(!running);
+  $('step').onclick = doStep; $('rewind').onclick = rewind;
+  drawBtn.onclick = () => setTool('draw'); lineBtn.onclick = () => setTool('line'); eraseBtn.onclick = () => setTool('erase');
+  brushBtn.onclick = () => setBrush(brush >= 5 ? 1 : brush + 1);
+  fingerBtn.onclick = () => setFinger(!fingerDraws);
+  $('undo').onclick = undo; $('redo').onclick = redo; $('random').onclick = randomFill; $('clear').onclick = clearAll;
+  gridBtn.onclick = toggleGrid; $('fit').onclick = fit;
+  helpBtn.onclick = () => togglePanel('help'); patBtn.onclick = () => togglePanel('patterns');
+  $('patClose').onclick = () => showPanel('patterns', false);
+  $('rotBtn').onclick = rotate; $('flipBtn').onclick = mirror;
+  speed.oninput = () => setSpeed(+speed.value);
+  document.querySelectorAll('button').forEach(b => b.addEventListener('pointerup', () => b.blur()));
+
+  window.addEventListener('keydown', e => {
+    if (e.target instanceof HTMLInputElement && e.key !== ' ') return;
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    switch (k) {
+      case ' ': e.preventDefault(); setRunning(!running); break;
+      case 'n': case 'arrowright': e.preventDefault(); doStep(); break;
+      case 'r': rewind(); break;
+      case 'c': clearAll(); break;
+      case 'e': setTool('erase'); break;
+      case 'l': setTool('line'); break;
+      case 'b': case 'd': setTool('draw'); break;
+      case '[': setBrush(brush - 1); break;
+      case ']': setBrush(brush + 1); break;
+      case 'g': toggleGrid(); break;
+      case 'f': fit(); break;
+      case 't': rotate(); break;
+      case 'm': mirror(); break;
+      case 'p': togglePanel('patterns'); break;
+      case 'h': case '?': togglePanel('help'); break;
+      case 'escape': arm(null); break;
+      case '+': case '=': setSpeed(+speed.value + 1); break;
+      case '-': case '_': setSpeed(+speed.value - 1); break;
+    }
+  });
+  window.addEventListener('resize', () => { resize(); redrawThumbs(); });
+
+  // ================= Start =================
+  resize();
+  centerOn(0, 0, 16);
+  setSpeed(+speed.value);
+  let savedFinger = false; try { savedFinger = localStorage.getItem('lifeSketch.fingerDraws') === '1'; } catch (_) {}
+  setFinger(savedFinger);
+  const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  showPanel('patterns', !narrow());
+  showPanel('help', !narrow() && !coarse && window.innerHeight > 700 && window.innerWidth > 1100);
+  placePattern(PATTERNS.find(p => p.name === 'Glider'), 0, 0); undoStack.length = 0;
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
