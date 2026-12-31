@@ -751,77 +751,49 @@
           useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
           // --- EXPORT ---
-          // The horizontal strip scrolls, so widen the page to its full length while the picture is taken.
-          const widenForExport = (element) => {
-             if (!horizontal || !containerRef.current) return () => {};
-             const old = element.style.width;
-             element.style.width = Math.max(element.offsetWidth, containerRef.current.scrollWidth + 160) + 'px';
-             return () => { element.style.width = old; };
+          // The picture is taken from html2canvas's hidden copy of the page, so the page on screen never changes.
+          const exportingRef = useRef(false);
+          const captureTimeline = (bgColor) => window.html2canvas(document.getElementById('timeline-content'), {
+              backgroundColor: bgColor,
+              scale: 2,
+              useCORS: true,
+              ignoreElements: (element) => element.classList.contains('no-print'),
+              onclone: (doc, copy) => {
+                  copy.style.backgroundColor = bgColor;
+                  copy.style.padding = '40px 80px';
+                  // The horizontal strip scrolls, so widen the copy to its full length.
+                  const strip = copy.querySelector('[data-strip]');
+                  if (horizontal && strip) copy.style.width = Math.max(copy.offsetWidth, strip.scrollWidth + 160) + 'px';
+              }
+          });
+
+          // One export at a time: clicks while one is running are ignored.
+          const runExport = async (bgColor, save) => {
+              if (exportingRef.current) return;
+              if (!window.html2canvas || !window.jspdf) { showToast(t.loading); return; }
+              exportingRef.current = true;
+              try {
+                  save(await captureTimeline(bgColor));
+                  showToast(t.exportSuccess);
+              } finally { exportingRef.current = false; }
           };
 
-          const handleExportImage = async () => {
-            if (window.html2canvas) {
-                const element = document.getElementById('timeline-content');
-                const originalBg = element.style.backgroundColor;
-                const originalPadding = element.style.padding;
-                const isDark = document.documentElement.classList.contains('dark');
-                const bgColor = isDark ? '#0f172a' : '#f8fafc';
-                element.style.backgroundColor = bgColor;
-                element.style.padding = '40px 80px';
-                const restoreWidth = widenForExport(element);
-                try {
-                    const canvas = await window.html2canvas(element, { 
-                        backgroundColor: bgColor, 
-                        scale: 2, 
-                        useCORS: true, 
-                        ignoreElements: (element) => element.classList.contains('no-print')
-                    });
-                    const link = document.createElement('a');
-                    link.download = 'timeline.png';
-                    link.href = canvas.toDataURL();
-                    link.click();
-                    showToast(t.exportSuccess);
-                } finally { restoreWidth(); element.style.backgroundColor = ''; element.style.padding = originalPadding; }
-            } else { showToast(t.loading); }
-          };
+          const handleExportImage = () => runExport(darkMode ? '#0f172a' : '#f8fafc', (canvas) => {
+              const link = document.createElement('a');
+              link.download = 'timeline.png';
+              link.href = canvas.toDataURL();
+              link.click();
+          });
 
-          const handleExportPDF = async () => {
-              if (window.html2canvas && window.jspdf) {
-                const { jsPDF } = window.jspdf;
-                const element = document.getElementById('timeline-content');
-                const isDark = document.documentElement.classList.contains('dark');
-                const originalBg = element.style.backgroundColor;
-                const originalPadding = element.style.padding;
-                const bgColor = isDark ? '#0f172a' : '#ffffff';
-                element.style.backgroundColor = bgColor;
-                element.style.padding = '40px 80px';
-                const restoreWidth = widenForExport(element);
-                try {
-                    const canvas = await window.html2canvas(element, { 
-                        backgroundColor: bgColor, 
-                        scale: 2, 
-                        useCORS: true, 
-                        ignoreElements: (element) => element.classList.contains('no-print')
-                    });
-                    const imgData = canvas.toDataURL('image/png');
-                    const pdf = new jsPDF(horizontal ? 'l' : 'p', 'mm', 'a4');
-                    // Calculate dimensions...
-                    const pdfWidth = pdf.internal.pageSize.getWidth();
-                    const pdfHeight = pdf.internal.pageSize.getHeight();
-                    const imgProps = pdf.getImageProperties(imgData);
-                    const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
-                    if (imgHeight > pdfHeight) {
-                         const customPdf = new jsPDF('p', 'mm', [pdfWidth, imgHeight + 20]);
-                         customPdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, imgHeight);
-                         customPdf.save('timeline.pdf');
-                    } else {
-                         pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, imgHeight);
-                         pdf.save('timeline.pdf');
-                    }
-                    showToast(t.exportSuccess);
-                } finally { restoreWidth(); element.style.backgroundColor = originalBg; element.style.padding = originalPadding; }
-              } else { showToast(t.loading); }
-          };
+          const handleExportPDF = () => runExport(darkMode ? '#0f172a' : '#ffffff', (canvas) => {
+              // One page, exactly the shape of the timeline. PDF pages can't be longer than 14400pt.
+              const scale = Math.min(0.375, 14400 / Math.max(canvas.width, canvas.height));
+              const width = canvas.width * scale;
+              const height = canvas.height * scale;
+              const pdf = new window.jspdf.jsPDF({ orientation: width > height ? 'l' : 'p', unit: 'pt', format: [width, height], compress: true });
+              pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, width, height, undefined, 'FAST');
+              pdf.save('timeline.pdf');
+          });
 
           const handleSaveTemplate = () => {
               const cleanNodes = nodes.map(node => ({ id: node.id, type: node.type || 'event', side: node.side, title: node.title, date: node.date, content: node.content, comments: node.comments || [], isSub: node.isSub, titleDir: node.titleDir, contentDir: node.contentDir, dateDir: node.dateDir }));
@@ -967,6 +939,7 @@
                 <div 
                     className={`relative ${layoutMode === 'horizontal' ? 'flex flex-row overflow-x-auto overscroll-x-contain items-start pt-8 pb-4 gap-0' : 'block pb-24'}`} 
                     dir={horizontal ? currentDir : 'ltr'} 
+                    data-strip
                     ref={containerRef} 
                     onMouseMove={handleMouseMove} 
                     onMouseLeave={handleMouseLeave}

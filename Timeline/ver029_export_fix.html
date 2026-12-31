@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Timeline Builder</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            // Styles for both layouts are ready from the start, so the first switch does not flash or lose its place
+            safelist: 'max-w-4xl block pb-24 left-4 md:left-1/2 w-8 space-y-0 duration-200 top-8 md:flex-row md:w-1/2 pl-10 md:pl-8 md:pr-0 md:border-0 md:end-2 md:group-hover/main-content:opacity-100 md:flex-row-reverse md:pl-0 md:pr-8 overflow-x-auto overscroll-x-contain pt-8 gap-0 w-max left-0 h-7 z-30 flex-shrink-0 w-80 top-[2rem] h-1 top-[1.5rem] left-1/2 transition-transform h-8 mt-12 max-h-64 overflow-y-auto right-4 md:right-1/2 translate-x-1/2 -translate-x-1/2 pr-10'.split(' '),
+        }
+    </script>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@8.1.9/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lucide@1.98.0/dist/umd/lucide.min.js"></script>
+    <style type="text/tailwindcss">
+        @media print {
+            .no-print { display: none !important; }
+            body { background-color: white; }
+            .print-break-inside-avoid { break-inside: avoid; }
+        }
+        .btn-framed { 
+            @apply flex flex-col items-center justify-center w-24 md:w-32 h-14 md:h-16 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm transition-all hover:border-slate-300 dark:hover:border-slate-600 hover:shadow-md active:scale-95 cursor-pointer; 
+        }
+        /* Custom scrollbar for better aesthetics */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #475569;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .animate-fade-in-up { animation: fadeInUp 0.3s ease-out; }
+        @keyframes fadeInUp { from { opacity: 0; transform: translate(-50%, 20px); } to { opacity: 1; transform: translate(-50%, 0); } }
+        .drag-handle {
+            cursor: grab;
+        }
+        .drag-handle:active {
+            cursor: grabbing;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-900 transition-colors duration-150 ease-in-out">
+    <div id="root"><p style="padding:24px;font-family:system-ui">Loading the timeline builder…</p></div>
+
+    <script type="text/babel">
+        const { useState, useRef, useEffect, useLayoutEffect } = React;
+        const { createRoot } = ReactDOM;
+
+        // Icons from the lucide UMD build (same approach as the vertical page)
+        const IconComponent = ({ name, size = 18, className = "", ...props }) => {
+            const ref = useRef(null);
+            useEffect(() => {
+                const L = window.lucide;
+                if (!L || !L.icons || !L.icons[name] || typeof L.createElement !== 'function' || !ref.current) return;
+                const svg = L.createElement(L.icons[name]);
+                svg.setAttribute('width', size); svg.setAttribute('height', size); svg.setAttribute('stroke-width', 2);
+                ref.current.innerHTML = ''; ref.current.appendChild(svg);
+            }, [name, size]);
+            return <span ref={ref} className={`inline-flex items-center justify-center ${className}`} style={{ width: size, height: size }} {...props} />;
+        };
+        const mk = (name) => (p) => <IconComponent name={name} {...p} />;
+        const Plus = mk('Plus'), Trash2 = mk('Trash2'), Calendar = mk('Calendar'), Download = mk('Download'), Printer = mk('Printer'),
+              ArrowLeftRight = mk('ArrowLeftRight'), FileJson = mk('FileJson'), Upload = mk('Upload'), Indent = mk('Indent'), Outdent = mk('Outdent'),
+              AlignCenter = mk('AlignCenter'), AlignLeft = mk('AlignLeft'), AlignRight = mk('AlignRight'), Sun = mk('Sun'),
+              Moon = mk('Moon'), RefreshCcw = mk('RefreshCcw'), Info = mk('Info'), GripVertical = mk('GripVertical'),
+              GalleryHorizontal = mk('GalleryHorizontal'), GalleryVertical = mk('GalleryVertical'),
+              ChevronUp = mk('ChevronUp'), ChevronDown = mk('ChevronDown'), ChevronLeft = mk('ChevronLeft'), ChevronRight = mk('ChevronRight'),
+              Type = mk('Type'), Shuffle = mk('Shuffle'), AlignJustify = mk('AlignJustify');
+
+        // --- Translations ---
+        const TRANSLATIONS = {
+          en: {
+            save: "Save Template",
+            load: "Load Template",
+            pdf: "Export PDF",
+            image: "Export Image",
+            addStart: "Add Start",
+            addEnd: "Add End",
+            addStartTooltip: "Add Start Node",
+            addEndTooltip: "Add End Node",
+            addNode: "Add Node Here",
+            titlePlaceholder: "Enter Title...",
+            subtitlePlaceholder: "Enter Subtitle...",
+            defaultTitle: "Dynamic Timeline Builder.<br>click here to change title",
+            promote: "Promote",
+            demote: "Demote",
+            switchSide: "Switch Side",
+            moveUp: "Move Up",
+            moveDown: "Move Down",
+            delete: "Delete",
+            datePlaceholder: "DATE",
+            titleNodePlaceholder: "Event Title...",
+            descNodePlaceholder: "Description...",
+            subTitleNodePlaceholder: "Sub-event Title...",
+            alignCenter: "Align Center",
+            alignSide: "Align Start",
+            autoAlign: "Auto Align Sides",
+            subtitleDefault: "Use Ctrl+B/I/U for formatting.<br>©alex tkachenkov",
+            toggleDate: "Toggle Date",
+            loading: "Loading libraries...",
+            invalidFormat: "Invalid file format",
+            parseError: "Error parsing file",
+            exportSuccess: "Export initiated",
+            dragHandle: "Drag to reorder",
+            layoutMode: "Timeline layout",
+            vertical: "Vertical", horizontal: "Horizontal",
+            moveLeft: "Move Left", moveRight: "Move Right", newEventTitle: "New Event",
+            headerAlign: "Header alignment", sidesSaved: "Saved as your manual arrangement",
+            nodeModes: ["Card sides: manual", "Card sides: zigzag", "Card sides: all right", "Card sides: all left"],
+            textModes: ["Text alignment: manual", "Text alignment: left", "Text alignment: right"]
+          },
+          he: {
+            save: "שמור תבנית",
+            load: "טען תבנית",
+            pdf: "ייצוא PDF",
+            image: "ייצוא תמונה",
+            addStart: "הוסף התחלה",
+            addEnd: "הוסף סיום",
+            addStartTooltip: "הוסף התחלה",
+            addEndTooltip: "הוסף סיום",
+            addNode: "הוסף אירוע כאן",
+            titlePlaceholder: "הכנס כותרת...",
+            subtitlePlaceholder: "הכנס כותרת משנה...",
+            defaultTitle: "בניית ציר זמן דינמי.<br>לחצו כאן כדי לשנות כותרת",
+            promote: "הפוך לראשי",
+            demote: "הפוך למשני",
+            switchSide: "החלף צד",
+            moveUp: "הזז למעלה",
+            moveDown: "הזז למטה",
+            delete: "מחק",
+            datePlaceholder: "תאריך",
+            titleNodePlaceholder: "כותרת האירוע...",
+            descNodePlaceholder: "תיאור...",
+            subTitleNodePlaceholder: "כותרת תת-אירוע...",
+            alignCenter: "יישור למרכז",
+            alignSide: "יישור להתחלה",
+            autoAlign: "סידור אוטומטי לצדדים",
+            subtitleDefault: "השתמשו ב-Ctrl+B/I/U לעיצוב.<br>©אלכס טקצ'נקוב",
+            toggleDate: "הצג/הסתר תאריך",
+            loading: "טוען ספריות...",
+            invalidFormat: "פורמט קובץ לא תקין",
+            parseError: "שגיאה בטעינת הקובץ",
+            exportSuccess: "ייצוא התחיל",
+            dragHandle: "גרור לשינוי סדר",
+            rtl: true, layoutMode: "תצוגת ציר הזמן",
+            vertical: "אנכי", horizontal: "אופקי",
+            moveLeft: "הזז שמאלה", moveRight: "הזז ימינה", newEventTitle: "אירוע חדש",
+            headerAlign: "יישור כותרת", sidesSaved: "נשמר כסידור הידני שלך",
+            nodeModes: ["צד הכרטיסים: ידני", "צד הכרטיסים: זיגזג", "צד הכרטיסים: הכול מימין", "צד הכרטיסים: הכול משמאל"],
+            textModes: ["יישור טקסט: ידני", "יישור טקסט: שמאל", "יישור טקסט: ימין"]
+          }
+        };
+
+        // --- Toast Component ---
+        const Toast = ({ message, onClose }) => {
+            useEffect(() => {
+                const timer = setTimeout(onClose, 3000);
+                return () => clearTimeout(timer);
+            }, [onClose]);
+
+            if (!message) return null;
+
+            return (
+                <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-[100] animate-fade-in-up">
+                    <div className="bg-slate-800 dark:bg-slate-100 text-white dark:text-slate-900 px-6 py-3 rounded-full shadow-lg flex items-center gap-2 text-sm font-medium">
+                        <Info size={16} />
+                        {message}
+                    </div>
+                </div>
+            );
+        };
+
+        // --- Rich Text Editor Component ---
+        const RichTextEditor = ({ value, onChange, className, placeholder, singleLine = false, align = 'start', localDir = 'auto', onDirChange, globalAlignMode = 0 }) => {
+          const editorRef = useRef(null);
+          
+          useEffect(() => {
+            if (editorRef.current && editorRef.current.innerHTML !== value) {
+              if (document.activeElement !== editorRef.current) {
+                 editorRef.current.innerHTML = value || '';
+              }
+            }
+          }, [value]);
+
+          const handleInput = (e) => onChange(e.currentTarget.innerHTML);
+          
+          const handleKeyDown = (e) => {
+            // Paragraph Alignment Shortcuts: Ctrl + LeftShift / Ctrl + RightShift
+            if (e.ctrlKey && e.code === 'ShiftLeft') {
+                e.preventDefault();
+                if(onDirChange) onDirChange('ltr');
+            }
+            if (e.ctrlKey && e.code === 'ShiftRight') {
+                e.preventDefault();
+                if(onDirChange) onDirChange('rtl');
+            }
+
+            if (singleLine && e.key === 'Enter') e.preventDefault();
+          };
+
+          // Determine Alignment Class based on Global Mode or Local Preference
+          let finalDir = localDir || 'auto';
+          let finalClass = '';
+
+          // Global Modes: 0=Manual, 1=Left/Start, 2=Right/End
+          if (globalAlignMode === 1) {
+              finalClass = 'text-left'; 
+              finalDir = 'ltr';
+          } else if (globalAlignMode === 2) {
+              finalClass = 'text-right';
+              finalDir = 'rtl';
+          } else {
+              // Manual Mode - respect localDir
+              if (localDir === 'ltr') finalClass = 'text-left';
+              else if (localDir === 'rtl') finalClass = 'text-right';
+              else {
+                  // Fallback to align prop if no manual dir set
+                  finalClass = align === 'center' ? 'text-center' : 'text-start';
+              }
+          }
+
+          return (
+            <div className={`relative group/editor w-full ${finalClass}`}>
+              <div
+                ref={editorRef}
+                contentEditable
+                className={`${className} empty:before:content-[attr(data-placeholder)] empty:before:text-slate-300 dark:empty:before:text-slate-500 cursor-text outline-none z-10 relative inline-block min-w-[50px] transition-colors duration-150 ease-in-out`}
+                onInput={handleInput}
+                onKeyDown={handleKeyDown}
+                suppressContentEditableWarning={true}
+                data-placeholder={placeholder}
+                dir={finalDir}
+              />
+            </div>
+          );
+        };
+
+        // Date, title and description of one event, shared by both layouts and by sub-events
+        const EventFields = ({ node, onUpdate, titlePlaceholder, globalAlignMode, t }) => {
+          const field = (name) => ({
+            value: node[name] || '', onChange: (val) => onUpdate(node.id, name, val),
+            localDir: node[name + 'Dir'], onDirChange: (dir) => onUpdate(node.id, name + 'Dir', dir), globalAlignMode
+          });
+          return (
+            <div className="space-y-2">
+              {node.date !== null && <RichTextEditor {...field('date')} className="date-input w-full font-semibold uppercase tracking-wider bg-transparent text-xs text-blue-600 dark:text-blue-400" placeholder={t.datePlaceholder} />}
+              <RichTextEditor {...field('title')} singleLine={true} className="w-full font-bold text-slate-800 dark:text-slate-100 text-lg border-b border-transparent hover:border-slate-200 dark:hover:border-slate-600 focus:border-blue-500 py-1" placeholder={titlePlaceholder} />
+              <RichTextEditor {...field('content')} className="w-full text-slate-600 dark:text-slate-300 text-sm min-h-[20px]" placeholder={t.descNodePlaceholder} />
+            </div>
+          );
+        };
+
+        // --- Inline Controls Component ---
+        const NodeControls = ({ node, index, isSub, totalNodes, onIndent, onOutdent, onToggleSide, onMove, onDelete, onToggleDate, onArm, horizontal, t }) => (
+            <div className="flex flex-row items-center gap-1">
+               {/* Drag Handle */}
+               <div onPointerDown={() => onArm && onArm(node.id)} className="drag-handle p-1.5 text-slate-300 hover:text-slate-500 dark:text-slate-600 dark:hover:text-slate-400 rounded cursor-grab active:cursor-grabbing touch-none" title={t.dragHandle}>
+                  <GripVertical size={14} />
+               </div>
+
+               <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
+
+               {/* Date Toggle */}
+               <button onClick={() => onToggleDate(node.id)} className={`p-1.5 rounded transition-colors ${node.date !== null ? 'text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-900/30' : 'text-slate-400 hover:text-blue-500 dark:text-slate-500 dark:hover:text-blue-400'}`} title={t.toggleDate}>
+                  <Calendar size={14} />
+               </button>
+
+               <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
+
+               {/* Indent/Outdent */}
+               {isSub ? (
+                   <button onClick={() => onOutdent(index)} className="p-1.5 text-slate-400 hover:text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-900/30 rounded" title={t.promote}>
+                      <Outdent size={14} />
+                   </button>
+               ) : (
+                   <button onClick={() => onIndent(index)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded" title={t.demote}>
+                      <Indent size={14} />
+                   </button>
+               )}
+               
+               {/* A card only has a side in the vertical layout */}
+               {!horizontal && <button onClick={() => onToggleSide(node.id)} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded" title={t.switchSide}>
+                  <ArrowLeftRight size={14} />
+               </button>}
+
+               <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
+               
+               {/* Move one place */}
+               <div className="flex items-center gap-1">
+               <button onClick={() => onMove(index, 'up')} disabled={index === 0} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded disabled:opacity-30" title={horizontal ? (t.rtl ? t.moveRight : t.moveLeft) : t.moveUp}>{horizontal ? (t.rtl ? <ChevronRight size={14} /> : <ChevronLeft size={14} />) : <ChevronUp size={14} />}</button>
+               <button onClick={() => onMove(index, 'down')} disabled={index === totalNodes - 1} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-slate-50 dark:hover:bg-slate-700 rounded disabled:opacity-30" title={horizontal ? (t.rtl ? t.moveLeft : t.moveRight) : t.moveDown}>{horizontal ? (t.rtl ? <ChevronLeft size={14} /> : <ChevronRight size={14} />) : <ChevronDown size={14} />}</button>
+               </div>
+
+               {/* Delete */}
+               <button onClick={() => onDelete(node.id)} className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded" title={t.delete}><Trash2 size={14} /></button>
+            </div>
+        );
+
+        const SubNodeRenderer = ({ node, index, totalNodes, onUpdate, onDelete, onToggleDate, onIndent, onOutdent, onToggleSide, onMove, onDragStart, onDragOver, onDrop, onDragEnd, onArm, armedId, dragOverId, t, draggedNodeId, horizontal, globalAlignMode }) => {
+            const isDragging = draggedNodeId === node.id;
+            
+            return (
+              <div 
+                draggable={armedId === node.id}
+                onDragEnd={onDragEnd}
+                onDragStart={(e) => onDragStart(e, node.id)}
+                onDragOver={(e) => onDragOver(e, node.id)}
+                onDrop={(e) => onDrop(e, node.id)}
+                className={`relative p-4 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 first:border-t-0 group/sub hover:bg-slate-50/50 dark:hover:bg-slate-700/50 transition-all duration-150 ease-in-out ${isDragging ? 'opacity-40' : 'opacity-100'} ${dragOverId === node.id && !isDragging ? 'ring-2 ring-inset ring-blue-300' : ''}`}
+              >
+                 {/* Visual Hierarchy Line */}
+                 <div className="absolute right-0 top-0 bottom-0 w-[4px] bg-slate-200 dark:bg-slate-700 group-hover/sub:bg-blue-300 dark:group-hover/sub:bg-blue-600 transition-colors duration-150 ease-in-out"></div>
+                 
+                 <div className="relative z-10">
+                     <EventFields node={node} onUpdate={onUpdate} titlePlaceholder={t.subTitleNodePlaceholder} globalAlignMode={globalAlignMode} t={t} />
+                 </div>
+
+                 {/* Sub Node Actions (Bottom Row, only on hover) */}
+                 <div className="mt-3 pt-2 md:mt-0 md:pt-0 md:absolute md:top-2 md:end-3 md:bg-white/95 md:dark:bg-slate-800/95 md:shadow-sm md:rounded-lg md:px-1 z-20 flex justify-start items-center gap-2 no-print opacity-100 md:opacity-0 md:group-hover/sub:opacity-100 transition-opacity">
+                     <NodeControls 
+                        node={node} 
+                        index={index} 
+                        isSub={true} 
+                        totalNodes={totalNodes}
+                        onIndent={onIndent}
+                        onOutdent={onOutdent}
+                        onToggleSide={onToggleSide}
+                        onMove={onMove}
+                        onDelete={onDelete}
+                        onToggleDate={onToggleDate}
+                        onArm={onArm}
+                        horizontal={horizontal}
+                        t={t}
+                     />
+                 </div>
+              </div>
+            );
+        };
+
+        const TimelineApp = () => {
+          const fileInputRef = useRef(null);
+          const containerRef = useRef(null);
+          
+          // --- Global State ---
+          const [uiLanguage, setUiLanguage] = useState('en');
+          const [layoutMode, setLayoutMode] = useState(() => {
+            try { if (localStorage.getItem('timeline_layout') === 'horizontal') return 'horizontal'; } catch (e) {}
+            return 'vertical';
+          });
+          const horizontal = layoutMode === 'horizontal';
+          // Card sides (vertical layout): 0 manual, 1 zigzag, 2 all right, 3 all left. Text: 0 manual, 1 left, 2 right.
+          const [nodeAlignMode, setNodeAlignMode] = useState(0);
+          const [globalAlignMode, setGlobalAlignMode] = useState(0);
+
+          // Both layouts draw the same events. When switching, keep the card you were looking at in view.
+          const keepRef = useRef(null);
+          const switchLayout = (mode) => {
+            if (mode === layoutMode) return;
+            const box = containerRef.current;
+            keepRef.current = null;
+            if (box && (horizontal ? box.scrollLeft !== 0 : window.scrollY > 0)) {
+              const area = box.getBoundingClientRect();
+              const mid = horizontal ? area.left + area.width / 2 : window.innerHeight / 2;
+              let best = Infinity;
+              box.querySelectorAll('[data-group-index]').forEach(el => {
+                const r = el.getBoundingClientRect();
+                const d = Math.abs((horizontal ? r.left + r.width / 2 : r.top + r.height / 2) - mid);
+                if (d < best) { best = d; keepRef.current = el.getAttribute('data-node-id'); }
+              });
+            }
+            setHoverX(null); setHoverY(null);
+            setLayoutMode(mode);
+          };
+          useLayoutEffect(() => {
+            try { localStorage.setItem('timeline_layout', layoutMode); } catch (e) {}
+            const id = keepRef.current, box = containerRef.current;
+            keepRef.current = null;
+            if (!id || !box) return;
+            const el = [...box.querySelectorAll('[data-node-id]')].find(n => n.getAttribute('data-node-id') === id);
+            if (!el) return;
+            if (horizontal) {
+              const r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+              box.scrollLeft += (r.left + r.width / 2) - (b.left + b.width / 2);
+              box.scrollIntoView({ block: 'nearest' });
+            } else el.scrollIntoView({ block: 'center' });
+          }, [layoutMode]);
+          const [toastMessage, setToastMessage] = useState(null);
+
+          const showToast = (msg) => {
+              setToastMessage(msg);
+          };
+
+          const [darkMode, setDarkMode] = useState(() => {
+              if (typeof window !== 'undefined' && window.matchMedia) {
+                  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+              }
+              return false;
+          });
+
+          useEffect(() => {
+              const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+              const handleChange = (e) => setDarkMode(e.matches);
+              mediaQuery.addEventListener('change', handleChange);
+              return () => mediaQuery.removeEventListener('change', handleChange);
+          }, []);
+
+          const t = TRANSLATIONS[uiLanguage];
+          const [appTitle, setAppTitle] = useState("Dynamic Timeline Builder.<br>click here to change title"); 
+          const [appSubtitle, setAppSubtitle] = useState("Use Ctrl+B/I/U for formatting.<br>©alex tkachenkov");
+          
+          const [hoverY, setHoverY] = useState(null);
+          const [hoverX, setHoverX] = useState(null);
+
+          useEffect(() => {
+             if (appSubtitle === TRANSLATIONS['en'].subtitleDefault || appSubtitle === TRANSLATIONS['he'].subtitleDefault) {
+                 setAppSubtitle(t.subtitleDefault);
+             }
+             if (appTitle === TRANSLATIONS['en'].defaultTitle || appTitle === TRANSLATIONS['he'].defaultTitle) {
+                 setAppTitle(t.defaultTitle);
+             }
+             const en = TRANSLATIONS.en.newEventTitle, he = TRANSLATIONS.he.newEventTitle;
+             setNodes(prev => prev.some(n => (n.title === en || n.title === he) && n.title !== t.newEventTitle)
+                ? prev.map(n => n.title === en || n.title === he ? { ...n, title: t.newEventTitle } : n) : prev);
+          }, [uiLanguage, t.subtitleDefault, t.defaultTitle, appSubtitle, appTitle]);
+
+          useEffect(() => {
+            if (darkMode) document.documentElement.classList.add('dark');
+            else document.documentElement.classList.remove('dark');
+          }, [darkMode]);
+
+          const [headerAlign, setHeaderAlign] = useState('center');
+
+          const [nodes, setNodes] = useState(() => {
+            try {
+              // One list for both layouts. The first visit copies the events saved by the old separate pages.
+              const saved = localStorage.getItem('timeline_nodes_combined') || localStorage.getItem('timeline_nodes') || localStorage.getItem('timeline_nodes_horizontal');
+              if (saved) {
+                let parsed = JSON.parse(saved);
+                return parsed.map((n, i) => ({
+                     ...n, 
+                     side: n.side || (i % 2 === 0 ? 'right' : 'left'),
+                     type: 'event',
+                     isSub: n.isSub || false
+                }));
+              }
+            } catch (e) { console.error(e); }
+            return [
+              { id: "s1", type: "event", side: "right", title: "Mechanical Roots", date: "19th Century", content: "Before electricity, computing began with mechanical machines.", isSub: false },
+              { id: "s2", type: "event", side: "right", title: "Analytical Engine", date: "1837", content: "Charles Babbage describes a general-purpose computer.", isSub: true },
+              { id: "s3", type: "event", side: "left", title: "ENIAC", date: "1946", content: "An electronic general-purpose computer is shown to the public.", isSub: false },
+              { id: "s4", type: "event", side: "right", title: "Transistor", date: "1947", content: "Demonstrated at Bell Labs.", isSub: false },
+              { id: "s5", type: "event", side: "left", title: "Microprocessor", date: "1971", content: "Intel releases the 4004.", isSub: false },
+              { id: "s6", type: "event", side: "right", title: "World Wide Web", date: "1989", content: "Tim Berners-Lee proposes it at CERN.", isSub: false },
+            ];
+          });
+
+          useEffect(() => {
+            try { localStorage.setItem('timeline_nodes_combined', JSON.stringify(nodes)); } catch (e) {}
+          }, [nodes]);
+
+          useEffect(() => {
+            const loadScript = (src, id) => {
+                if (!document.getElementById(id)) {
+                    const script = document.createElement('script');
+                    script.src = src;
+                    script.id = id;
+                    script.async = true;
+                    document.body.appendChild(script);
+                }
+            };
+            loadScript("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js", "html2canvas-script");
+            loadScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", "jspdf-script");
+          }, []);
+
+          const generateId = () => Math.random().toString(36).substr(2, 9);
+
+          const getRenderGroups = () => {
+            const groups = [];
+            let currentGroup = null;
+            let mains = 0;
+            nodes.forEach((node, index) => {
+                if (node.isSub && currentGroup) {
+                    currentGroup.children.push({ ...node, originalIndex: index });
+                } else {
+                    if (currentGroup) groups.push(currentGroup);
+                    const zigzag = mains++ % 2 === 0 ? 'right' : 'left';
+                    const effectiveSide = [node.side, zigzag, 'right', 'left'][nodeAlignMode];
+                    currentGroup = { type: 'group', main: { ...node, effectiveSide, originalIndex: index }, children: [] };
+                }
+            });
+            if (currentGroup) groups.push(currentGroup);
+            return groups;
+          };
+
+          const renderGroups = getRenderGroups();
+
+          const addNode = (index) => {
+            const prevNode = index > 0 ? nodes[index - 1] : null;
+            const prevSide = prevNode ? prevNode.side : 'left';
+            const newSide = prevSide === 'right' ? 'left' : 'right';
+            const newNode = { id: generateId(), type: 'event', side: newSide, title: t.newEventTitle, date: '', content: '', isSub: false };
+            const newNodes = [...nodes];
+            newNodes.splice(index, 0, newNode);
+            setNodes(newNodes);
+            setHoverY(null);
+            setHoverX(null);
+          };
+
+          const deleteNode = (id) => {
+            if (nodes.length <= 1) return;
+            setNodes(nodes.filter(n => n.id !== id));
+          };
+
+          const moveNode = (index, direction) => {
+            if (direction === 'up' && index === 0) return;
+            if (direction === 'down' && index === nodes.length - 1) return;
+            const newNodes = [...nodes];
+            const targetIndex = direction === 'up' ? index - 1 : index + 1;
+            const temp = newNodes[index];
+            newNodes[index] = newNodes[targetIndex];
+            newNodes[targetIndex] = temp;
+            setNodes(newNodes);
+          };
+
+          const updateNode = (id, field, value) => {
+            setNodes(prev => prev.map(n => n.id === id ? { ...n, [field]: value } : n));
+          };
+
+          const indentNode = (index) => {
+              const newNodes = [...nodes];
+              newNodes[index] = { ...newNodes[index], isSub: true };
+              setNodes(newNodes);
+          };
+
+          const outdentNode = (index) => {
+              const newNodes = [...nodes];
+              newNodes[index] = { ...newNodes[index], isSub: false };
+              setNodes(newNodes);
+          };
+
+          const toggleNodeSide = (id) => {
+              const flip = (side) => side === 'right' ? 'left' : 'right';
+              if (nodeAlignMode === 0 || !renderGroups.some(g => g.main.id === id)) {
+                  updateNode(id, 'side', flip(nodes.find(n => n.id === id).side));
+                  return;
+              }
+              // Changing one card in zigzag / all right / all left: what is on screen, with this change,
+              // replaces the old manual arrangement.
+              const sides = {};
+              renderGroups.forEach(({ main, children }) => {
+                  const side = main.id === id ? flip(main.effectiveSide) : main.effectiveSide;
+                  [main, ...children].forEach(n => { sides[n.id] = side; });
+              });
+              setNodes(prev => prev.map(n => sides[n.id] ? { ...n, side: sides[n.id] } : n));
+              setNodeAlignMode(0);
+              showToast(t.sidesSaved);
+          };
+
+          const toggleDate = (id) => {
+            setNodes(nodes.map(n => {
+                if (n.id === id) return { ...n, date: n.date === null ? '' : (n.date !== undefined && n.date !== null ? null : '') };
+                return n;
+            }));
+          };
+          
+          // --- DRAG AND DROP LOGIC ---
+          // FIX: the old check looked at e.target, which is the whole card, never the grip, so every drag was cancelled.
+          // Now a card only becomes draggable while its grip is held, so text in cards can be selected normally.
+          const [draggedNodeId, setDraggedNodeId] = useState(null);
+          const [armedId, setArmedId] = useState(null);
+          const [dragOverId, setDragOverId] = useState(null);
+
+          useEffect(() => {
+              const disarm = () => setArmedId(null);
+              window.addEventListener('pointerup', disarm);
+              return () => window.removeEventListener('pointerup', disarm);
+          }, []);
+
+          const getGroupSize = (list, startIndex) => {
+            let size = 1;
+            for (let i = startIndex + 1; i < list.length; i++) {
+                if (list[i].isSub) size++;
+                else break;
+            }
+            return size;
+          };
+
+          const handleDragStart = (e, id) => {
+              e.stopPropagation();
+              if (armedId !== id) { e.preventDefault(); return; }
+              setDraggedNodeId(id);
+              e.dataTransfer.effectAllowed = "move";
+              try { e.dataTransfer.setData('text/plain', id); } catch (err) {}
+          };
+
+          const handleDragOver = (e, targetId) => {
+              if (!draggedNodeId) return;
+              e.preventDefault();
+              e.stopPropagation();
+              e.dataTransfer.dropEffect = "move";
+              if (dragOverId !== targetId) setDragOverId(targetId);
+          };
+
+          const handleDragEnd = () => { setDraggedNodeId(null); setArmedId(null); setDragOverId(null); };
+
+          const handleDrop = (e, targetId) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const sourceId = draggedNodeId;
+            handleDragEnd();
+            if (!sourceId || sourceId === targetId) return;
+
+            setNodes(prev => {
+                const sourceIndex = prev.findIndex(n => n.id === sourceId);
+                const targetIndex = prev.findIndex(n => n.id === targetId);
+                if (sourceIndex === -1 || targetIndex === -1) return prev;
+                const sourceNode = prev[sourceIndex];
+                const targetNode = prev[targetIndex];
+                const movingRight = sourceIndex < targetIndex;
+                let next = [...prev];
+
+                if (!sourceNode.isSub && !targetNode.isSub) {
+                    const moving = next.splice(sourceIndex, getGroupSize(prev, sourceIndex));
+                    if (moving.some(n => n.id === targetId)) return prev;
+                    let t = next.findIndex(n => n.id === targetId);
+                    if (movingRight) t += getGroupSize(next, t);
+                    next.splice(t, 0, ...moving);
+                } else if (sourceNode.isSub && targetNode.isSub) {
+                    const [moving] = next.splice(sourceIndex, 1);
+                    let t = next.findIndex(n => n.id === targetId);
+                    if (movingRight) t += 1;
+                    next.splice(t, 0, moving);
+                } else if (sourceNode.isSub && !targetNode.isSub) {
+                    const [moving] = next.splice(sourceIndex, 1);
+                    const t = next.findIndex(n => n.id === targetId);
+                    next.splice(t + 1, 0, moving);
+                } else {
+                    return prev;
+                }
+                return next;
+            });
+          };
+
+          // --- MOUSE TRACKING ---
+          // FIX: at most one update per frame. The + follows the cursor along the line (centred on it),
+          // and clicking anywhere on the line adds a card at that spot.
+          const rafRef = useRef(0);
+          const pointerRef = useRef(null);
+          const SPINE_TOP = 66; // container padding (32px) + spine offset (32px) + half the line (2px)
+
+          const calcAt = (px, py, withIndex = true) => {
+            const box = containerRef.current;
+            if (!box) return null;
+            const rect = box.getBoundingClientRect();
+            const groupEls = withIndex ? box.querySelectorAll('[data-group-index]') : [];
+            if (layoutMode === 'horizontal') {
+                if (Math.abs(py - (rect.top + SPINE_TOP)) > 40) return null;
+                const x = px - rect.left + box.scrollLeft;
+                let idx = nodes.length;
+                for (let i = 0; i < groupEls.length; i++) {
+                    const el = groupEls[i];
+                    const r = el.getBoundingClientRect(), mid = r.left + r.width / 2;
+                    if (t.rtl ? px > mid : px < mid) { idx = parseInt(el.getAttribute('data-start-index')); break; }
+                }
+                return { x: Math.round(x), idx };
+            }
+            const isMobile = window.innerWidth < 768;
+            const isRtl = uiLanguage === 'he';
+            const centerX = isMobile ? (isRtl ? rect.right - 16 : rect.left + 16) : rect.left + rect.width / 2;
+            if (Math.abs(px - centerX) > (isMobile ? 40 : 50)) return null;
+            let idx = nodes.length;
+            for (let i = 0; i < groupEls.length; i++) {
+                const el = groupEls[i];
+                const r = (el.querySelector('.timeline-dot') || el).getBoundingClientRect();
+                if (py < r.top + r.height / 2) { idx = parseInt(el.getAttribute('data-start-index')); break; }
+            }
+            return { y: Math.round(py - rect.top), idx };
+          };
+
+          const updateHover = () => {
+            rafRef.current = 0;
+            const p = pointerRef.current;
+            if (!p || draggedNodeId) return;
+            const r = calcAt(p.x, p.y, false);
+            if (!r) { setHoverX(null); setHoverY(null); return; }
+            if (layoutMode === 'horizontal') { setHoverX(r.x); setHoverY(null); }
+            else { setHoverY(r.y - 12); setHoverX(null); }
+          };
+
+          const handleLineClick = (e) => {
+            if (draggedNodeId) return;
+            const r = calcAt(e.clientX, e.clientY);
+            addNode(r ? r.idx : nodes.length);
+          };
+
+          const handleMouseMove = (e) => {
+            pointerRef.current = { x: e.clientX, y: e.clientY };
+            if (!rafRef.current) rafRef.current = requestAnimationFrame(updateHover);
+          };
+
+          const handleMouseLeave = () => {
+            pointerRef.current = null;
+            if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0; }
+            setHoverY(null); setHoverX(null);
+          };
+
+          // FIX: in horizontal mode the mouse wheel scrolls the timeline sideways (until it reaches an end)
+          useEffect(() => {
+            const box = containerRef.current;
+            if (!box || layoutMode !== 'horizontal') return;
+            const onWheel = (e) => {
+                if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || e.ctrlKey) return;
+                // let a card's own sub-event list scroll first
+                let el = e.target;
+                while (el && el !== box) {
+                    if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) {
+                        const canScroll = e.deltaY > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0;
+                        if (canScroll) return;
+                    }
+                    el = el.parentElement;
+                }
+                const max = box.scrollWidth - box.clientWidth;
+                if (max <= 0) return;
+                const pos = Math.abs(box.scrollLeft);
+                const atEnd = e.deltaY > 0 ? pos >= max - 1 : pos <= 0;
+                if (atEnd) return;
+                e.preventDefault();
+                box.scrollLeft += (t.rtl ? -1 : 1) * e.deltaY * (e.deltaMode === 1 ? 32 : 1);
+            };
+            box.addEventListener('wheel', onWheel, { passive: false });
+            return () => box.removeEventListener('wheel', onWheel);
+          }, [layoutMode, uiLanguage]);
+
+          useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
+
+          // --- EXPORT ---
+          // The picture is taken from html2canvas's hidden copy of the page, so the page on screen never changes.
+          const exportingRef = useRef(false);
+          const captureTimeline = (bgColor) => window.html2canvas(document.getElementById('timeline-content'), {
+              backgroundColor: bgColor,
+              scale: 2,
+              useCORS: true,
+              ignoreElements: (element) => element.classList.contains('no-print'),
+              onclone: (doc, copy) => {
+                  copy.style.backgroundColor = bgColor;
+                  copy.style.padding = '40px 80px';
+                  // The horizontal strip scrolls, so widen the copy to its full length.
+                  const strip = copy.querySelector('[data-strip]');
+                  if (horizontal && strip) copy.style.width = Math.max(copy.offsetWidth, strip.scrollWidth + 160) + 'px';
+              }
+          });
+
+          // One export at a time: clicks while one is running are ignored.
+          const runExport = async (bgColor, save) => {
+              if (exportingRef.current) return;
+              if (!window.html2canvas || !window.jspdf) { showToast(t.loading); return; }
+              exportingRef.current = true;
+              try {
+                  save(await captureTimeline(bgColor));
+                  showToast(t.exportSuccess);
+              } finally { exportingRef.current = false; }
+          };
+
+          const handleExportImage = () => runExport(darkMode ? '#0f172a' : '#f8fafc', (canvas) => {
+              const link = document.createElement('a');
+              link.download = 'timeline.png';
+              link.href = canvas.toDataURL();
+              link.click();
+          });
+
+          const handleExportPDF = () => runExport(darkMode ? '#0f172a' : '#ffffff', (canvas) => {
+              // One page, exactly the shape of the timeline. PDF pages can't be longer than 14400pt.
+              const scale = Math.min(0.375, 14400 / Math.max(canvas.width, canvas.height));
+              const width = canvas.width * scale;
+              const height = canvas.height * scale;
+              const pdf = new window.jspdf.jsPDF({ orientation: width > height ? 'l' : 'p', unit: 'pt', format: [width, height], compress: true });
+              pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, width, height, undefined, 'FAST');
+              pdf.save('timeline.pdf');
+          });
+
+          const handleSaveTemplate = () => {
+              const cleanNodes = nodes.map(node => ({ id: node.id, type: node.type || 'event', side: node.side, title: node.title, date: node.date, content: node.content, comments: node.comments || [], isSub: node.isSub, titleDir: node.titleDir, contentDir: node.contentDir, dateDir: node.dateDir }));
+              const templateData = { title: appTitle, subtitle: appSubtitle, nodes: cleanNodes };
+              const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(templateData, null, 2));
+              const downloadAnchorNode = document.createElement('a');
+              downloadAnchorNode.setAttribute("href", dataStr);
+              downloadAnchorNode.setAttribute("download", "timeline_template.json");
+              document.body.appendChild(downloadAnchorNode);
+              downloadAnchorNode.click();
+              downloadAnchorNode.remove();
+          };
+
+          const handleLoadTemplateClick = () => { fileInputRef.current.click(); };
+          const handleFileChange = (e) => {
+              const fileReader = new FileReader();
+              fileReader.readAsText(e.target.files[0], "UTF-8");
+              fileReader.onload = e => {
+                  try {
+                      const parsed = JSON.parse(e.target.result);
+                      if (parsed.nodes && Array.isArray(parsed.nodes)) {
+                          setNodes(parsed.nodes);
+                          if (parsed.title) setAppTitle(parsed.title);
+                          if (parsed.subtitle) setAppSubtitle(parsed.subtitle);
+                      } else if (Array.isArray(parsed)) {
+                          setNodes(parsed);
+                      } else { showToast(t.invalidFormat); }
+                  } catch (err) { showToast(t.parseError); }
+              };
+              e.target.value = null; 
+          };
+
+          const currentDir = uiLanguage === 'he' ? 'rtl' : 'ltr';
+          const isRtl = uiLanguage === 'he';
+
+          // Helper classes
+          const getLinePositionClass = () => isRtl 
+              ? 'right-4 md:right-1/2 translate-x-1/2' 
+              : 'left-4 md:left-1/2 -translate-x-1/2';
+          const getDotPositionClass = () => isRtl
+              ? 'right-4 md:right-1/2 translate-x-1/2'
+              : 'left-4 md:left-1/2 -translate-x-1/2';
+          const getContentPaddingClass = (isRightSide) => {
+              if (isRtl) {
+                   return isRightSide 
+                    ? 'pr-10 md:pr-0 md:pl-8' 
+                    : 'pr-10 md:pr-8 md:pl-0'; 
+              } else {
+                   return isRightSide 
+                    ? 'pl-10 md:pl-8 md:pr-0' 
+                    : 'pl-10 md:pl-0 md:pr-8'; 
+              }
+          };
+
+          return (
+            <div className="min-h-screen bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 p-2 md:p-8 font-sans transition-colors duration-150 ease-in-out" dir={currentDir}>
+              
+              <Toast message={toastMessage} onClose={() => setToastMessage(null)} />
+
+              {/* Top Bar */}
+              <div dir="ltr" className="fixed top-2 left-2 md:top-4 md:left-4 z-50 no-print flex items-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-sm p-1">
+                  <div role="group" aria-label={t.layoutMode} className="flex bg-slate-100 dark:bg-slate-900 rounded-md p-0.5">
+                      {[['vertical', GalleryVertical], ['horizontal', GalleryHorizontal]].map(([mode, Icon]) => (
+                          <button key={mode} id={`layout-${mode}`} onClick={() => switchLayout(mode)} aria-pressed={layoutMode === mode} aria-label={t[mode]} title={t[mode]}
+                              className={`flex items-center gap-1.5 h-9 px-3 rounded text-sm font-medium ${layoutMode === mode ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400'}`}>
+                              <Icon size={16} /><span className="hidden sm:inline">{t[mode]}</span>
+                          </button>
+                      ))}
+                  </div>
+                  <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-1"></div>
+                  <select value={uiLanguage} onChange={(e) => setUiLanguage(e.target.value)} className="bg-transparent border-none outline-none text-sm text-slate-600 dark:text-slate-300 cursor-pointer py-1 pr-2">
+                      <option value="en">English</option>
+                      <option value="he">עברית</option>
+                  </select>
+                  <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-1"></div>
+                  <button onClick={() => setDarkMode(!darkMode)} className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-md transition-colors">
+                    {darkMode ? <Sun size={16} /> : <Moon size={16} />}
+                  </button>
+              </div>
+
+              <div className={`mx-auto pt-16 lg:pt-12 ${layoutMode === 'horizontal' ? 'w-full px-4' : 'max-w-4xl'}`} id="timeline-content">
+                
+                <header className="mb-12 text-center relative group">
+                  <div className="mb-6 relative w-full flex justify-center items-start gap-4 group/header">
+                     <div className="flex flex-col w-full max-w-2xl gap-2 px-4 md:px-0">
+                        <div className={`w-full ${appTitle === t.defaultTitle ? 'no-print' : ''}`}>
+                            <RichTextEditor
+                                value={appTitle}
+                                onChange={setAppTitle}
+                                placeholder={t.titlePlaceholder}
+                                align={headerAlign}
+                                className={`text-3xl md:text-4xl font-bold text-slate-900 dark:text-white bg-transparent border-b border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-blue-500 focus:outline-none w-full transition-colors pb-2`}
+                            />
+                        </div>
+                        <div className={`w-full ${appSubtitle === t.subtitleDefault ? 'no-print' : ''}`}>
+                            <RichTextEditor
+                                value={appSubtitle}
+                                onChange={setAppSubtitle}
+                                placeholder={t.subtitlePlaceholder}
+                                align={headerAlign}
+                                className={`text-sm md:text-base text-slate-500 dark:text-slate-400 bg-transparent border-b border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-blue-500 focus:outline-none w-full transition-colors pb-1`}
+                            />
+                        </div>
+                     </div>
+
+                     <div className="pt-2 opacity-100 md:opacity-0 md:group-hover/header:opacity-100 transition-opacity no-print flex flex-col gap-1 fixed bottom-4 right-4 md:static z-40 md:z-auto bg-white/90 md:bg-transparent dark:bg-slate-900/90 p-2 md:p-0 rounded-lg border md:border-none border-slate-200 dark:border-slate-700 shadow-lg md:shadow-none">
+                         <button onClick={() => setHeaderAlign(prev => prev === 'center' ? 'start' : 'center')} title={t.headerAlign} className="p-2 text-slate-400 hover:text-blue-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded">
+                            {headerAlign === 'center' ? (currentDir === 'rtl' ? <AlignRight size={18} /> : <AlignLeft size={18} />) : <AlignCenter size={18} />}
+                         </button>
+                         {!horizontal && (
+                             <button onClick={() => setNodeAlignMode(m => (m + 1) % 4)} title={t.nodeModes[nodeAlignMode]} className="p-2 text-slate-400 hover:text-blue-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded">
+                                {nodeAlignMode === 0 ? <Shuffle size={18} /> : nodeAlignMode === 1 ? <RefreshCcw size={18} /> : <AlignJustify size={18} className={nodeAlignMode === 2 ? 'rotate-90' : '-rotate-90'} />}
+                             </button>
+                         )}
+                         <button onClick={() => setGlobalAlignMode(m => (m + 1) % 3)} title={t.textModes[globalAlignMode]} className="p-2 text-slate-400 hover:text-blue-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded">
+                            <Type size={18} className={globalAlignMode ? 'text-blue-600 dark:text-blue-400' : ''} />
+                         </button>
+                     </div>
+                  </div>
+                  
+                  <div className="flex flex-wrap justify-center gap-2 md:gap-4 no-print mt-6 px-2">
+                    <input type="file" ref={fileInputRef} onChange={handleFileChange} style={{display: 'none'}} accept=".json" />
+                    <button onClick={handleSaveTemplate} className="btn-framed group">
+                        <FileJson size={18} className="text-slate-400 dark:text-slate-500 group-hover:text-green-600 dark:group-hover:text-green-400 mb-1" />
+                        <span className="font-medium text-xs md:text-sm text-slate-600 dark:text-slate-300 text-center leading-tight">{t.save}</span>
+                    </button>
+                    <button onClick={handleLoadTemplateClick} className="btn-framed group">
+                        <Upload size={18} className="text-slate-400 dark:text-slate-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 mb-1" />
+                        <span className="font-medium text-xs md:text-sm text-slate-600 dark:text-slate-300 text-center leading-tight">{t.load}</span>
+                    </button>
+                    <div className="hidden md:block w-px h-12 bg-slate-200 dark:bg-slate-700 mx-2"></div>
+                    <button onClick={handleExportPDF} className="btn-framed group hover:border-red-300 dark:hover:border-red-700 hover:bg-red-50 dark:hover:bg-red-900/10">
+                        <Printer size={18} className="text-slate-400 dark:text-slate-500 group-hover:text-red-600 dark:group-hover:text-red-400 mb-1" />
+                        <span className="font-medium text-xs md:text-sm text-slate-600 dark:text-slate-300 text-center leading-tight">{t.pdf}</span>
+                    </button>
+                    <button onClick={handleExportImage} className="btn-framed group hover:border-blue-300 dark:hover:border-blue-700 hover:bg-blue-50 dark:hover:bg-blue-900/10">
+                        <Download size={18} className="text-slate-400 dark:text-slate-500 group-hover:text-blue-600 dark:group-hover:text-blue-400 mb-1" />
+                        <span className="font-medium text-xs md:text-sm text-slate-600 dark:text-slate-300 text-center leading-tight">{t.image}</span>
+                    </button>
+                  </div>
+                </header>
+
+                <div 
+                    className={`relative ${layoutMode === 'horizontal' ? 'flex flex-row overflow-x-auto overscroll-x-contain items-start pt-8 pb-4 gap-0' : 'block pb-24'}`} 
+                    dir={horizontal ? currentDir : 'ltr'} 
+                    data-strip
+                    ref={containerRef} 
+                    onMouseMove={handleMouseMove} 
+                    onMouseLeave={handleMouseLeave}
+                > 
+                  {/* Visual Spine Logic */}
+                  {layoutMode === 'vertical' && (
+                       <div className={`absolute top-0 bottom-0 w-1 bg-slate-200 dark:bg-slate-700 z-0 pointer-events-none ${getLinePositionClass()}`}></div>
+                  )}
+                  {/* Horizontal Spine logic is handled per group to allow width scaling */}
+                  {layoutMode === 'vertical' && (
+                      <div onClick={handleLineClick} title={t.addNode} className={`absolute top-0 bottom-0 w-8 z-20 cursor-pointer no-print ${getLinePositionClass()}`}></div>
+                  )}
+
+                  {/* Add Button Indicators */}
+                  {layoutMode === 'vertical' && hoverY !== null && !draggedNodeId && (
+                      <div className={`absolute w-6 h-6 z-30 pointer-events-none no-print flex items-center justify-center ${getLinePositionClass()}`} style={{ top: hoverY }}>
+                          <span className="w-6 h-6 rounded-full bg-blue-500 hover:bg-blue-600 text-white flex items-center justify-center shadow-lg transform hover:scale-110 transition-transform cursor-pointer border-2 border-white dark:border-slate-900">
+                              <Plus size={14} />
+                          </span>
+                      </div>
+                  )}
+                  {layoutMode === 'horizontal' && hoverX !== null && !draggedNodeId && (
+                      <div className="absolute w-6 h-6 z-30 pointer-events-none no-print flex items-center justify-center" style={{ top: SPINE_TOP - 12, left: hoverX - 12 }}>
+                           <span className="w-6 h-6 rounded-full bg-blue-500 hover:bg-blue-600 text-white flex items-center justify-center shadow-lg transform hover:scale-110 transition-transform cursor-pointer border-2 border-white dark:border-slate-900">
+                              <Plus size={14} />
+                          </span>
+                      </div>
+                  )}
+
+                  <div className={`${layoutMode === 'vertical' ? 'space-y-0 pt-2 block w-full' : 'relative flex flex-row w-max mx-auto'}`}>
+                    {layoutMode === 'horizontal' && (
+                        <div onClick={handleLineClick} title={t.addNode} className="absolute left-0 right-0 h-7 z-30 cursor-pointer no-print" style={{ top: SPINE_TOP - 34 - 14 }}></div>
+                    )}
+                    {renderGroups.map((group, groupIndex) => {
+                      const mainNode = group.main;
+                      const children = group.children || [];
+                      const index = mainNode.originalIndex;
+                      const lastIndex = index + children.length; 
+                      const isRightSide = mainNode.effectiveSide === 'right';
+                      const layoutClass = isRightSide ? 'md:flex-row' : 'md:flex-row-reverse';
+                      const isDraggingMain = draggedNodeId === mainNode.id;
+
+                      // Horizontal rendering helpers
+                      const isFirst = groupIndex === 0;
+                      const isLast = groupIndex === renderGroups.length - 1;
+
+                      if (layoutMode === 'horizontal') {
+                          return (
+                            <div 
+                                key={mainNode.id} 
+                                className={`relative flex-shrink-0 w-80 px-4 group/wrapper ${isDraggingMain ? 'opacity-40' : 'opacity-100'}`}
+                                data-node-id={mainNode.id}
+                                data-group-index={groupIndex} 
+                                data-start-index={index}
+                                draggable={armedId === mainNode.id}
+                                onDragStart={(e) => handleDragStart(e, mainNode.id)}
+                                onDragOver={(e) => handleDragOver(e, mainNode.id)}
+                                onDrop={(e) => handleDrop(e, mainNode.id)}
+                                onDragEnd={handleDragEnd}
+                            >
+                                {/* Horizontal Spine Segments */}
+                                <div className="absolute top-[2rem] left-0 right-0 h-1 bg-slate-200 dark:bg-slate-700 pointer-events-none z-0">
+                                    {(isRtl ? isLast : isFirst) && <div className="absolute left-0 top-0 bottom-0 w-1/2 bg-slate-50 dark:bg-slate-900 z-10"></div>}
+                                    {(isRtl ? isFirst : isLast) && <div className="absolute right-0 top-0 bottom-0 w-1/2 bg-slate-50 dark:bg-slate-900 z-10"></div>}
+                                </div>
+                                
+                                {/* Dot */}
+                                <div className="absolute top-[1.5rem] left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white dark:bg-slate-800 border-4 border-blue-500 z-20 group-hover/wrapper:scale-125 transition-transform"></div>
+                                
+                                {/* Vertical Connector to Card */}
+                                <div className="absolute top-[2rem] left-1/2 -translate-x-1/2 w-1 h-8 bg-slate-200 dark:bg-slate-700 z-0"></div>
+
+                                {/* Content Card */}
+                                <div dir={currentDir} className={`mt-12 bg-white dark:bg-slate-800 rounded-xl shadow-sm border relative hover:shadow-md transition-all overflow-hidden ${dragOverId === mainNode.id && draggedNodeId !== mainNode.id ? 'border-blue-400 ring-2 ring-blue-300' : 'border-slate-200 dark:border-slate-700'}`}>
+                                     <div className="p-4 pb-2 relative z-10 group/main-content">
+                                         <EventFields node={mainNode} onUpdate={updateNode} titlePlaceholder={t.titleNodePlaceholder} globalAlignMode={globalAlignMode} t={t} />
+                                         <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-700 flex justify-start items-center no-print">
+                                            <NodeControls node={mainNode} index={index} isSub={false} totalNodes={nodes.length} onIndent={indentNode} onOutdent={outdentNode} onToggleSide={toggleNodeSide} onMove={moveNode} onDelete={deleteNode} onToggleDate={toggleDate} onArm={setArmedId} horizontal={horizontal} t={t} />
+                                         </div>
+                                     </div>
+                                     {children.length > 0 && (
+                                          <div className="border-t border-slate-200 dark:border-slate-700 max-h-64 overflow-y-auto">
+                                              {children.map((child) => (
+                                                  <SubNodeRenderer key={child.id} node={child} index={child.originalIndex} totalNodes={nodes.length} onUpdate={updateNode} onDelete={deleteNode} onToggleDate={toggleDate} onIndent={indentNode} onOutdent={outdentNode} onToggleSide={toggleNodeSide} onMove={moveNode} onDragStart={handleDragStart} onDragOver={handleDragOver} onDrop={handleDrop} draggedNodeId={draggedNodeId} onDragEnd={handleDragEnd} onArm={setArmedId} armedId={armedId} dragOverId={dragOverId} horizontal={horizontal} globalAlignMode={globalAlignMode} t={t} />
+                                              ))}
+                                          </div>
+                                      )}
+                                </div>
+                            </div>
+                          );
+                      }
+
+                      // Vertical Mode Rendering (Original)
+                      return (
+                      <div 
+                          key={mainNode.id} 
+                          className={`relative group/wrapper print-break-inside-avoid pb-4 transition-opacity duration-200 ${isDraggingMain ? 'opacity-40' : 'opacity-100'}`} 
+                          data-node-id={mainNode.id}
+                          data-group-index={groupIndex} 
+                          data-start-index={index} 
+                          data-last-index={lastIndex}
+                          draggable={armedId === mainNode.id}
+                          onDragStart={(e) => handleDragStart(e, mainNode.id)}
+                          onDragOver={(e) => handleDragOver(e, mainNode.id)}
+                          onDrop={(e) => handleDrop(e, mainNode.id)}
+                          onDragEnd={handleDragEnd}
+                      >
+                        <div className={`timeline-dot absolute rounded-full z-10 shadow-sm transition-all w-4 h-4 bg-white dark:bg-slate-800 border-4 border-blue-500 top-8 group-hover/wrapper:scale-125 ${getDotPositionClass()}`}></div>
+                        
+                        <div className={`flex flex-col md:flex-row items-start ${layoutClass} transition-all duration-150`}>
+                          <div className="hidden md:block w-1/2" />
+                          <div className={`w-full md:w-1/2 pb-4 ${getContentPaddingClass(isRightSide)}`} dir={currentDir}>
+                            <div className={`bg-white dark:bg-slate-800 rounded-xl shadow-sm border relative hover:shadow-md transition-all overflow-hidden duration-150 ease-in-out ${dragOverId === mainNode.id && draggedNodeId !== mainNode.id ? 'border-blue-400 ring-2 ring-blue-300' : 'border-slate-200 dark:border-slate-700'}`}>
+                              <div className="p-4 pb-2 relative z-10 bg-white dark:bg-slate-800 group/main-content transition-colors duration-150 ease-in-out">
+                                <EventFields node={mainNode} onUpdate={updateNode} titlePlaceholder={t.titleNodePlaceholder} globalAlignMode={globalAlignMode} t={t} />
+                                <div className="mt-3 pt-2 border-t md:border-0 md:mt-0 md:pt-0 md:absolute md:top-2 md:end-2 z-20 md:bg-white/95 md:dark:bg-slate-800/95 md:shadow-sm md:rounded-lg md:px-1 border-slate-100 dark:border-slate-700 flex justify-start items-center no-print opacity-100 md:opacity-0 md:group-hover/main-content:opacity-100 transition-opacity">
+                                    <NodeControls node={mainNode} index={index} isSub={false} totalNodes={nodes.length} onIndent={indentNode} onOutdent={outdentNode} onToggleSide={toggleNodeSide} onMove={moveNode} onDelete={deleteNode} onToggleDate={toggleDate} onArm={setArmedId} horizontal={horizontal} t={t} />
+                                </div>
+                              </div>
+                              {children.length > 0 && (
+                                  <div className="border-t border-slate-200 dark:border-slate-700">
+                                      {children.map((child) => (
+                                          <SubNodeRenderer key={child.id} node={child} index={child.originalIndex} totalNodes={nodes.length} onUpdate={updateNode} onDelete={deleteNode} onToggleDate={toggleDate} onIndent={indentNode} onOutdent={outdentNode} onToggleSide={toggleNodeSide} onMove={moveNode} onDragStart={handleDragStart} onDragOver={handleDragOver} onDrop={handleDrop} draggedNodeId={draggedNodeId} onDragEnd={handleDragEnd} onArm={setArmedId} armedId={armedId} dragOverId={dragOverId} horizontal={horizontal} globalAlignMode={globalAlignMode} t={t} />
+                                      ))}
+                                  </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )})}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        };
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(<TimelineApp />);
+    </script>
+</body>
+</html>
