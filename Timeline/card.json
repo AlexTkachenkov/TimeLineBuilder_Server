@@ -1,6 +1,6 @@
 {
   "emoji": "📅",
-  "title": "Vertical Timeline Builder",
-  "description": "A React-based hierarchical timeline tool.",
+  "title": "Timeline Builder",
+  "description": "A React-based hierarchical timeline tool, vertical or horizontal.",
   "order": 30
 }
