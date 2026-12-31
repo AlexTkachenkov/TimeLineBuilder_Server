@@ -122,7 +122,7 @@
             layoutMode: "Timeline layout",
             vertical: "Vertical", horizontal: "Horizontal",
             moveLeft: "Move Left", moveRight: "Move Right", newEventTitle: "New Event",
-            headerAlign: "Header alignment", sidesSaved: "Saved as your manual arrangement",
+            headerAlign: "Header alignment", sidesSaved: "Saved as your manual arrangement", textSaved: "Saved as your manual text alignment",
             nodeModes: ["Card sides: manual", "Card sides: zigzag", "Card sides: all right", "Card sides: all left"],
             textModes: ["Text alignment: manual", "Text alignment: left", "Text alignment: right"]
           },
@@ -162,7 +162,7 @@
             rtl: true, layoutMode: "תצוגת ציר הזמן",
             vertical: "אנכי", horizontal: "אופקי",
             moveLeft: "הזז שמאלה", moveRight: "הזז ימינה", newEventTitle: "אירוע חדש",
-            headerAlign: "יישור כותרת", sidesSaved: "נשמר כסידור הידני שלך",
+            headerAlign: "יישור כותרת", sidesSaved: "נשמר כסידור הידני שלך", textSaved: "נשמר כיישור הטקסט הידני שלך",
             nodeModes: ["צד הכרטיסים: ידני", "צד הכרטיסים: זיגזג", "צד הכרטיסים: הכול מימין", "צד הכרטיסים: הכול משמאל"],
             textModes: ["יישור טקסט: ידני", "יישור טקסט: שמאל", "יישור טקסט: ימין"]
           }
@@ -571,6 +571,21 @@
               setNodes(prev => prev.map(n => sides[n.id] ? { ...n, side: sides[n.id] } : n));
               setNodeAlignMode(0);
               showToast(t.sidesSaved);
+          };
+
+          // Card texts are aligned with Ctrl+Left Shift / Ctrl+Right Shift.
+          const updateField = (id, key, value) => {
+              if (globalAlignMode === 0 || !key.endsWith('Dir')) { updateNode(id, key, value); return; }
+              const current = globalAlignMode === 1 ? 'ltr' : 'rtl';
+              if (value === current) return;
+              // Aligning one text in all left / all right: what is on screen, with this change,
+              // replaces the old manual alignment.
+              setNodes(prev => prev.map(n => {
+                  const aligned = { ...n, dateDir: current, titleDir: current, contentDir: current };
+                  return n.id === id ? { ...aligned, [key]: value } : aligned;
+              }));
+              setGlobalAlignMode(0);
+              showToast(t.textSaved);
           };
 
           const toggleDate = (id) => {
@@ -1015,7 +1030,7 @@
                                 {/* Content Card */}
                                 <div dir={currentDir} className={`mt-12 bg-white dark:bg-slate-800 rounded-xl shadow-sm border relative hover:shadow-md transition-all overflow-hidden ${dragOverId === mainNode.id && draggedNodeId !== mainNode.id ? 'border-blue-400 ring-2 ring-blue-300' : 'border-slate-200 dark:border-slate-700'}`}>
                                      <div className="p-4 pb-2 relative z-10 group/main-content">
-                                         <EventFields node={mainNode} onUpdate={updateNode} titlePlaceholder={t.titleNodePlaceholder} globalAlignMode={globalAlignMode} t={t} />
+                                         <EventFields node={mainNode} onUpdate={updateField} titlePlaceholder={t.titleNodePlaceholder} globalAlignMode={globalAlignMode} t={t} />
                                          <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-700 flex justify-start items-center no-print">
                                             <NodeControls node={mainNode} index={index} isSub={false} totalNodes={nodes.length} onIndent={indentNode} onOutdent={outdentNode} onToggleSide={toggleNodeSide} onMove={moveNode} onDelete={deleteNode} onToggleDate={toggleDate} onArm={setArmedId} horizontal={horizontal} t={t} />
                                          </div>
@@ -1023,7 +1038,7 @@
                                      {children.length > 0 && (
                                           <div className="border-t border-slate-200 dark:border-slate-700 max-h-64 overflow-y-auto">
                                               {children.map((child) => (
-                                                  <SubNodeRenderer key={child.id} node={child} index={child.originalIndex} totalNodes={nodes.length} onUpdate={updateNode} onDelete={deleteNode} onToggleDate={toggleDate} onIndent={indentNode} onOutdent={outdentNode} onToggleSide={toggleNodeSide} onMove={moveNode} onDragStart={handleDragStart} onDragOver={handleDragOver} onDrop={handleDrop} draggedNodeId={draggedNodeId} onDragEnd={handleDragEnd} onArm={setArmedId} armedId={armedId} dragOverId={dragOverId} horizontal={horizontal} globalAlignMode={globalAlignMode} t={t} />
+                                                  <SubNodeRenderer key={child.id} node={child} index={child.originalIndex} totalNodes={nodes.length} onUpdate={updateField} onDelete={deleteNode} onToggleDate={toggleDate} onIndent={indentNode} onOutdent={outdentNode} onToggleSide={toggleNodeSide} onMove={moveNode} onDragStart={handleDragStart} onDragOver={handleDragOver} onDrop={handleDrop} draggedNodeId={draggedNodeId} onDragEnd={handleDragEnd} onArm={setArmedId} armedId={armedId} dragOverId={dragOverId} horizontal={horizontal} globalAlignMode={globalAlignMode} t={t} />
                                               ))}
                                           </div>
                                       )}
@@ -1054,7 +1069,7 @@
                           <div className={`w-full md:w-1/2 pb-4 ${getContentPaddingClass(isRightSide)}`} dir={currentDir}>
                             <div className={`bg-white dark:bg-slate-800 rounded-xl shadow-sm border relative hover:shadow-md transition-all overflow-hidden duration-150 ease-in-out ${dragOverId === mainNode.id && draggedNodeId !== mainNode.id ? 'border-blue-400 ring-2 ring-blue-300' : 'border-slate-200 dark:border-slate-700'}`}>
                               <div className="p-4 pb-2 relative z-10 bg-white dark:bg-slate-800 group/main-content transition-colors duration-150 ease-in-out">
-                                <EventFields node={mainNode} onUpdate={updateNode} titlePlaceholder={t.titleNodePlaceholder} globalAlignMode={globalAlignMode} t={t} />
+                                <EventFields node={mainNode} onUpdate={updateField} titlePlaceholder={t.titleNodePlaceholder} globalAlignMode={globalAlignMode} t={t} />
                                 <div className="mt-3 pt-2 border-t md:border-0 md:mt-0 md:pt-0 md:absolute md:top-2 md:end-2 z-20 md:bg-white/95 md:dark:bg-slate-800/95 md:shadow-sm md:rounded-lg md:px-1 border-slate-100 dark:border-slate-700 flex justify-start items-center no-print opacity-100 md:opacity-0 md:group-hover/main-content:opacity-100 transition-opacity">
                                     <NodeControls node={mainNode} index={index} isSub={false} totalNodes={nodes.length} onIndent={indentNode} onOutdent={outdentNode} onToggleSide={toggleNodeSide} onMove={moveNode} onDelete={deleteNode} onToggleDate={toggleDate} onArm={setArmedId} horizontal={horizontal} t={t} />
                                 </div>
@@ -1062,7 +1077,7 @@
                               {children.length > 0 && (
                                   <div className="border-t border-slate-200 dark:border-slate-700">
                                       {children.map((child) => (
-                                          <SubNodeRenderer key={child.id} node={child} index={child.originalIndex} totalNodes={nodes.length} onUpdate={updateNode} onDelete={deleteNode} onToggleDate={toggleDate} onIndent={indentNode} onOutdent={outdentNode} onToggleSide={toggleNodeSide} onMove={moveNode} onDragStart={handleDragStart} onDragOver={handleDragOver} onDrop={handleDrop} draggedNodeId={draggedNodeId} onDragEnd={handleDragEnd} onArm={setArmedId} armedId={armedId} dragOverId={dragOverId} horizontal={horizontal} globalAlignMode={globalAlignMode} t={t} />
+                                          <SubNodeRenderer key={child.id} node={child} index={child.originalIndex} totalNodes={nodes.length} onUpdate={updateField} onDelete={deleteNode} onToggleDate={toggleDate} onIndent={indentNode} onOutdent={outdentNode} onToggleSide={toggleNodeSide} onMove={moveNode} onDragStart={handleDragStart} onDragOver={handleDragOver} onDrop={handleDrop} draggedNodeId={draggedNodeId} onDragEnd={handleDragEnd} onArm={setArmedId} armedId={armedId} dragOverId={dragOverId} horizontal={horizontal} globalAlignMode={globalAlignMode} t={t} />
                                       ))}
                                   </div>
                               )}
