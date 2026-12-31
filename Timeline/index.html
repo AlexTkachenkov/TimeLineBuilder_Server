@@ -122,7 +122,7 @@
             layoutMode: "Timeline layout",
             vertical: "Vertical", horizontal: "Horizontal",
             moveLeft: "Move Left", moveRight: "Move Right", newEventTitle: "New Event",
-            headerAlign: "Header alignment",
+            headerAlign: "Header alignment", sidesSaved: "Saved as your manual arrangement",
             nodeModes: ["Card sides: manual", "Card sides: zigzag", "Card sides: all right", "Card sides: all left"],
             textModes: ["Text alignment: manual", "Text alignment: left", "Text alignment: right"]
           },
@@ -162,7 +162,7 @@
             rtl: true, layoutMode: "תצוגת ציר הזמן",
             vertical: "אנכי", horizontal: "אופקי",
             moveLeft: "הזז שמאלה", moveRight: "הזז ימינה", newEventTitle: "אירוע חדש",
-            headerAlign: "יישור כותרת",
+            headerAlign: "יישור כותרת", sidesSaved: "נשמר כסידור הידני שלך",
             nodeModes: ["צד הכרטיסים: ידני", "צד הכרטיסים: זיגזג", "צד הכרטיסים: הכול מימין", "צד הכרטיסים: הכול משמאל"],
             textModes: ["יישור טקסט: ידני", "יישור טקסט: שמאל", "יישור טקסט: ימין"]
           }
@@ -556,10 +556,21 @@
           };
 
           const toggleNodeSide = (id) => {
-              const group = renderGroups.find(g => g.main.id === id);
-              const shown = group ? group.main.effectiveSide : nodes.find(n => n.id === id).side;
-              if (group) setNodeAlignMode(0);
-              updateNode(id, 'side', shown === 'right' ? 'left' : 'right');
+              const flip = (side) => side === 'right' ? 'left' : 'right';
+              if (nodeAlignMode === 0 || !renderGroups.some(g => g.main.id === id)) {
+                  updateNode(id, 'side', flip(nodes.find(n => n.id === id).side));
+                  return;
+              }
+              // Changing one card in zigzag / all right / all left: what is on screen, with this change,
+              // replaces the old manual arrangement.
+              const sides = {};
+              renderGroups.forEach(({ main, children }) => {
+                  const side = main.id === id ? flip(main.effectiveSide) : main.effectiveSide;
+                  [main, ...children].forEach(n => { sides[n.id] = side; });
+              });
+              setNodes(prev => prev.map(n => sides[n.id] ? { ...n, side: sides[n.id] } : n));
+              setNodeAlignMode(0);
+              showToast(t.sidesSaved);
           };
 
           const toggleDate = (id) => {
